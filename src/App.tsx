@@ -1,0 +1,749 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Barrio,
+  BottomTabId,
+  CabinetArea,
+  Claim,
+  GameState,
+  HeatmapLayerId,
+  Secretary,
+} from './types/game';
+import {
+  closeMonth,
+  createNewGame,
+  delegateClaim,
+  inaugurateProvinceRequest,
+  inaugurateWork,
+  launchInspection,
+  launchPublicWork,
+  resolveClaimOption,
+  sendProvinceRequest,
+  snoozeClaim,
+  startReelectionMandate,
+  submitOrdinance,
+} from './engine/simulation';
+import { AD_CAMPAIGNS } from './data/catalogs';
+import { deleteSave, fetchOfficialUsdRate, loadAllSaves, saveGame } from './engine/storage';
+import { playSound, setMuted as setAudioMuted } from './engine/audio';
+import { clamp, MONTH_NAMES } from './engine/format';
+
+import { IsometricMap } from './components/IsometricMap';
+import { SetupWizard } from './components/SetupWizard';
+import { TopHud } from './components/TopHud';
+import { FloatingWidgets } from './components/FloatingWidgets';
+import { BottomTabs } from './components/BottomTabs';
+import { ClaimCardModal } from './components/ClaimCardModal';
+import { ClaimsPanel } from './components/ClaimsPanel';
+import { ActionsPanel } from './components/ActionsPanel';
+import { WorksPanel } from './components/WorksPanel';
+import { RoscaPanel } from './components/RoscaPanel';
+import { CabinetPanel } from './components/CabinetPanel';
+import { BudgetPanel } from './components/BudgetPanel';
+import {
+  AchievementsModal,
+  AdvisorModal,
+  BarrioTourModal,
+  EnvironmentModal,
+  GoalsAndRulesModal,
+  MenuModal,
+  ModalShell,
+  ThreatModal,
+} from './components/OverlaysAndModals';
+import { MonthSummaryModal } from './components/MonthSummaryModal';
+import { RadioInterviewModal } from './components/RadioInterviewModal';
+import { ElectionModal, GameOverModal } from './components/ElectionAndGameOver';
+import { TutorialOverlay } from './components/TutorialOverlay';
+
+type OverlayType =
+  | null
+  | 'menu'
+  | 'barrio'
+  | 'goals'
+  | 'advisor'
+  | 'achievements'
+  | 'environment'
+  | 'threat'
+  | 'close_confirm';
+
+export default function App() {
+  const [saves, setSaves] = useState<GameState[]>(() => loadAllSaves());
+  const [game, setGame] = useState<GameState | null>(null);
+  const [usdRate, setUsdRate] = useState<number>(1200);
+  const [muted, setMuted] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<BottomTabId | null>(null);
+  const [heatmap, setHeatmap] = useState<HeatmapLayerId>('none');
+  const [focusTarget, setFocusTarget] = useState<{ x: number; y: number; zoom?: number; ts: number } | null>(null);
+  const [activeClaim, setActiveClaim] = useState<Claim | null>(null);
+  const [overlay, setOverlay] = useState<OverlayType>(null);
+  const [showNewspaper, setShowNewspaper] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [decreeBanner, setDecreeBanner] = useState<{ title: string; text: string } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchOfficialUsdRate().then(setUsdRate);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 3200);
+  };
+
+  const commitGame = (next: GameState) => {
+    setGame(next);
+    saveGame(next);
+    setSaves(loadAllSaves());
+  };
+
+  const triggerDecree = (title: string, text: string) => {
+    setDecreeBanner({ title, text });
+    playSound('decreto');
+    window.setTimeout(() => setDecreeBanner(null), 1600);
+  };
+
+  const handleToggleMute = () => {
+    const m = !muted;
+    setMuted(m);
+    setAudioMuted(m);
+  };
+
+  const handleStartNewGame: React.ComponentProps<typeof SetupWizard>['onStartGame'] = (params) => {
+    const next = createNewGame(params);
+    commitGame(next);
+    setActiveTab(null);
+    setShowTutorial(true);
+    setFocusTarget({ x: 40, y: -40, zoom: 0.31, ts: Date.now() });
+    playSound('aplausos');
+  };
+
+  const handleLoadSave = (s: GameState) => {
+    setGame(s);
+    setActiveTab(null);
+    setShowTutorial(!s.tutorialCompleted);
+    setFocusTarget({ x: 0, y: -40, zoom: 0.45, ts: Date.now() });
+    playSound('click');
+  };
+
+  const handleDeleteSave = (id: string) => {
+    setSaves(deleteSave(id));
+  };
+
+  if (!game) {
+    return (
+      <SetupWizard
+        saves={saves}
+        onLoadSave={handleLoadSave}
+        onDeleteSave={handleDeleteSave}
+        onStartGame={handleStartNewGame}
+      />
+    );
+  }
+
+  const readyWorksCount =
+    game.works.filter((w) => w.status === 'lista_inaugurar').length +
+    game.provinceRequests.filter((r) => r.status === 'aprobado_inaugurar').length;
+
+  const activeBarrio: Barrio =
+    game.barrios.find((b) => b.id === game.activeBarrioFocusId) || game.barrios[0];
+
+  const handleSelectClaim = (c: Claim) => {
+    setActiveClaim(c);
+    setActiveTab(null);
+    setFocusTarget({ x: c.x, y: c.y, zoom: 0.85, ts: Date.now() });
+    playSound('click');
+  };
+
+  const handleSelectBarrio = (b: Barrio) => {
+    commitGame({ ...game, activeBarrioFocusId: b.id });
+    setFocusTarget({ x: b.x, y: b.y, zoom: 0.72, ts: Date.now() });
+    setOverlay('barrio');
+    playSound('click');
+  };
+
+  const handleCloseMonth = () => {
+    setOverlay(null);
+    setActiveTab(null);
+    setActiveClaim(null);
+    const next = closeMonth(game);
+    commitGame(next);
+    setShowNewspaper(true);
+    playSound(next.hadEmergencyThisMonth ? 'sirena' : 'newspaper');
+  };
+
+  const handleLaunchWork = (defId: string, barrioId: string, schoolName?: string) => {
+    const res = launchPublicWork(game, defId, barrioId, schoolName);
+    if (res.error) {
+      showToast(`⚠️ ${res.error}`);
+      playSound('alert');
+      return;
+    }
+    commitGame(res.next);
+    const b = game.barrios.find((x) => x.id === barrioId);
+    if (b) setFocusTarget({ x: b.x, y: b.y, zoom: 0.75, ts: Date.now() });
+    showToast('🚧 Obra iniciada correctamente.');
+    playSound('obra');
+  };
+
+  const handleDealCouncil = (id: string, kind: 'obra' | 'cargo' | 'favor') => {
+    const member = game.council.find((c) => c.id === id);
+    if (!member) return;
+    const cost = kind === 'obra' ? 65 : kind === 'cargo' ? 12 : 0;
+    const loyaltyGain = kind === 'obra' ? 22 : kind === 'cargo' ? 26 : 16;
+    const favors =
+      kind === 'obra'
+        ? game.favors
+        : [
+            {
+              id: `fav_${Date.now()}`,
+              to: member.name,
+              description: kind === 'cargo' ? 'Cargo prometido para un familiar' : '"Te debo una" en el Concejo',
+              monthCreated: game.totalMonthsElapsed,
+              paid: false,
+            },
+            ...game.favors,
+          ];
+    commitGame({
+      ...game,
+      cash: game.cash - cost,
+      approval: kind === 'cargo' ? clamp(game.approval - 0.5, 5, 98) : game.approval,
+      council: game.council.map((c) =>
+        c.id === id ? { ...c, loyalty: clamp(c.loyalty + loyaltyGain, 5, 100) } : c
+      ),
+      favors,
+    });
+    showToast(`🤝 Acuerdo cerrado con ${member.name} (+${loyaltyGain} lealtad).`);
+    playSound('aplausos');
+  };
+
+  const handleDealReferente = (id: string, kind: 'mate' | 'comedor' | 'puestos') => {
+    const ref = game.referentes.find((r) => r.id === id);
+    if (!ref) return;
+    const cost = kind === 'mate' ? 0 : kind === 'comedor' ? 22 : 16;
+    const gain = kind === 'mate' ? 6 : kind === 'comedor' ? 14 : 22;
+    const nextRef = game.referentes.map((r) => {
+      if (r.id !== id) return r;
+      const loy = clamp(r.loyalty + gain, 5, 100);
+      return { ...r, loyalty: loy, mobilizes: loy >= 70 };
+    });
+    commitGame({
+      ...game,
+      cash: game.cash - cost,
+      control: kind === 'puestos' ? clamp(game.control + 1.5, 5, 98) : game.control,
+      referentes: nextRef,
+      barrios:
+        kind === 'comedor'
+          ? game.barrios.map((b) =>
+              b.id === ref.barrioId ? { ...b, approval: clamp(b.approval + 1.5, 5, 98) } : b
+            )
+          : game.barrios,
+      favors:
+        kind === 'puestos'
+          ? [
+              {
+                id: `fav_${Date.now()}`,
+                to: ref.name,
+                description: `Puestos municipales en ${ref.barrioName}`,
+                monthCreated: game.totalMonthsElapsed,
+                paid: false,
+              },
+              ...game.favors,
+            ]
+          : game.favors,
+    });
+    showToast(`🧉 ${ref.name} sumó +${gain} de lealtad.`);
+    playSound('click');
+  };
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#1b2433]">
+      {/* Mapa isométrico 2.5D real de General Pico */}
+      <IsometricMap
+        barrios={game.barrios}
+        claims={game.claims}
+        works={game.works}
+        heatmap={heatmap}
+        focusTarget={focusTarget}
+        onSelectClaim={handleSelectClaim}
+        onSelectBarrio={handleSelectBarrio}
+      />
+
+      {/* HUD superior */}
+      <TopHud
+        state={game}
+        usdRate={usdRate}
+        muted={muted}
+        onToggleMute={handleToggleMute}
+        onOpenMenu={() => setOverlay('menu')}
+        onOpenBarrioTour={() => setOverlay('barrio')}
+        onOpenGoals={() => setOverlay('goals')}
+        onOpenBudget={() => setActiveTab((t) => (t === 'caja' ? null : 'caja'))}
+        onOpenCabinet={() => setActiveTab((t) => (t === 'gabinete' ? null : 'gabinete'))}
+        onOpenApprovalHeatmap={() => setHeatmap('aprobacion')}
+        onCloseMonthPrompt={() => setOverlay('close_confirm')}
+      />
+
+      {/* Widgets flotantes sobre el mapa */}
+      <FloatingWidgets
+        state={game}
+        heatmap={heatmap}
+        onChangeHeatmap={setHeatmap}
+        onFlyTo={(x, y, z) => setFocusTarget({ x, y, zoom: z, ts: Date.now() })}
+        onOpenAdvisor={() => setOverlay('advisor')}
+        onOpenAchievements={() => setOverlay('achievements')}
+        onOpenEnvironment={() => setOverlay('environment')}
+        onOpenThreat={() => setOverlay('threat')}
+      />
+
+      {/* Toast feedback */}
+      {toast && (
+        <div className="fixed top-[170px] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#1b2433]/95 border border-[#4fb3ff]/60 text-white text-xs font-bold shadow-2xl animate-sheet">
+          {toast}
+        </div>
+      )}
+
+      {/* Animación de sello de Decreto Firmado */}
+      {decreeBanner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center pointer-events-none">
+          <div className="animate-stamp border-4 border-emerald-400 bg-[#1b2433]/92 rounded-2xl px-7 py-4 text-center shadow-2xl">
+            <div className="text-[11px] font-black tracking-[0.25em] text-emerald-300 uppercase">
+              Decreto Municipal · Firmado
+            </div>
+            <div className="text-xl font-black text-white mt-0.5">{decreeBanner.title}</div>
+            <div className="text-xs text-slate-300 mt-1 max-w-xs">{decreeBanner.text}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Paneles de las 6 pestañas inferiores */}
+      {activeTab === 'reclamos' && (
+        <ClaimsPanel
+          claims={game.claims}
+          onClose={() => setActiveTab(null)}
+          onOpenClaim={handleSelectClaim}
+        />
+      )}
+
+      {activeTab === 'acciones' && (
+        <ActionsPanel
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setActiveTab(null)}
+          onLaunchWork={handleLaunchWork}
+          onSendProvinceRequest={(defId, barrioId) => {
+            const res = sendProvinceRequest(game, defId, barrioId);
+            if (res.error) return showToast(`⚠️ ${res.error}`);
+            commitGame(res.next);
+            showToast('📨 Pedido enviado a Provincia / Nación.');
+            playSound('click');
+          }}
+          onLaunchInspection={(defId, barrioId) => {
+            const res = launchInspection(game, defId, barrioId);
+            if (res.error) return showToast(`⚠️ ${res.error}`);
+            commitGame(res.next);
+            showToast('🚨 Operativo de control desplegado.');
+            playSound('sirena');
+          }}
+          onHoldRally={(barrioId) => {
+            const b = game.barrios.find((x) => x.id === barrioId);
+            if (!b) return;
+            commitGame({
+              ...game,
+              cash: game.cash - 48,
+              approval: clamp(game.approval + 1.2, 5, 98),
+              barrios: game.barrios.map((x) =>
+                x.id === barrioId ? { ...x, approval: clamp(x.approval + 4.5, 5, 98) } : x
+              ),
+            });
+            showToast(`📣 Acto político realizado en ${b.name}.`);
+            playSound('aplausos');
+          }}
+          onRunAdCampaign={(campaignId) => {
+            const c = AD_CAMPAIGNS.find((x) => x.id === campaignId);
+            if (!c) return;
+            commitGame({
+              ...game,
+              cash: game.cash - c.cost,
+              approval: clamp(game.approval + c.approvalGain, 5, 98),
+            });
+            showToast(`📺 ${c.name} lanzada (+${c.approvalGain}% aprob.).`);
+            playSound('aplausos');
+          }}
+          onSubmitOrdinance={(defId) => {
+            const res = submitOrdinance(game, defId);
+            if (res.error) return showToast(`⚠️ ${res.error}`);
+            commitGame(res.next);
+            showToast('🏛️ Proyecto girado al Concejo Deliberante.');
+            playSound('click');
+          }}
+        />
+      )}
+
+      {activeTab === 'obras' && (
+        <WorksPanel
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setActiveTab(null)}
+          onInaugurateWork={(id) => {
+            commitGame(inaugurateWork(game, id));
+            showToast('🎉 ¡Obra inaugurada! Suma aprobación en el barrio.');
+            playSound('aplausos');
+          }}
+          onInaugurateRequest={(id) => {
+            commitGame(inaugurateProvinceRequest(game, id));
+            showToast('🎉 ¡Obra provincial inaugurada!');
+            playSound('aplausos');
+          }}
+          onFlyToWork={(x, y) => {
+            setFocusTarget({ x, y, zoom: 0.9, ts: Date.now() });
+            setActiveTab(null);
+          }}
+        />
+      )}
+
+      {activeTab === 'rosca' && (
+        <RoscaPanel
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setActiveTab(null)}
+          onDealCouncil={handleDealCouncil}
+          onDealReferente={handleDealReferente}
+          onOppositionAction={(kind) => {
+            if (kind === 'negociar') {
+              commitGame({
+                ...game,
+                oppositionStrength: clamp(game.oppositionStrength - 10, 5, 100),
+                control: clamp(game.control - 3, 5, 98),
+              });
+              showToast('☕ Bajaste la tensión con Rubén Silva.');
+            } else {
+              const win = Math.random() < game.approval / 100;
+              commitGame({
+                ...game,
+                oppositionStrength: clamp(game.oppositionStrength + (win ? -14 : 6), 5, 100),
+                approval: clamp(game.approval + (win ? 2.2 : -1.8), 5, 98),
+              });
+              showToast(win ? '🥊 Ganaste el cruce mediático.' : '⚠️ El cruce salió mal y te costó imagen.');
+            }
+            playSound('click');
+          }}
+          onBuyMediaAd={() => {
+            commitGame({
+              ...game,
+              cash: game.cash - 52,
+              approval: clamp(game.approval + 2, 5, 98),
+              oppositionStrength: clamp(game.oppositionStrength - 5, 5, 100),
+            });
+            showToast('📣 Pauta activa en medios piquenses (+2% aprob.).');
+            playSound('cash');
+          }}
+        />
+      )}
+
+      {activeTab === 'gabinete' && (
+        <CabinetPanel
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setActiveTab(null)}
+          onCabinetMeeting={() => {
+            commitGame({
+              ...game,
+              cabinetMeetingCooldown: 20,
+              cabinet: game.cabinet.map((s) => ({
+                ...s,
+                traits: { ...s.traits, lealtad: clamp(s.traits.lealtad + 8, 10, 99) },
+                perceivedTraits: { ...s.perceivedTraits, lealtad: clamp(s.perceivedTraits.lealtad + 8, 10, 99) },
+              })),
+            });
+            showToast('🗣️ Reunión de gabinete: +8 lealtad a todo el equipo.');
+            playSound('aplausos');
+          }}
+          onAuditSecretary={(secId) => {
+            commitGame({
+              ...game,
+              cash: game.cash - 32,
+              cabinet: game.cabinet.map((s) => (s.id === secId ? { ...s, audited: true } : s)),
+            });
+            showToast('🔍 Auditoría lista: ahora ves los valores reales.');
+            playSound('click');
+          }}
+          onRotateSecretary={(secId) => {
+            const areas: CabinetArea[] = ['obras', 'hacienda', 'seguridad', 'social', 'salud'];
+            const idx = game.cabinet.findIndex((s) => s.id === secId);
+            if (idx < 0) return;
+            const nextIdx = (idx + 1) % game.cabinet.length;
+            const copy = [...game.cabinet];
+            const areaA = copy[idx].area;
+            const areaB = copy[nextIdx].area;
+            copy[idx] = { ...copy[idx], area: areaB };
+            copy[nextIdx] = { ...copy[nextIdx], area: areaA };
+            commitGame({ ...game, cabinet: copy });
+            showToast(`🔄 Rotación entre ${areas.includes(areaA) ? areaA : ''} y ${areaB}.`);
+            playSound('click');
+          }}
+          onReplaceSecretary={(oldId: string, candidate: Secretary) => {
+            commitGame({
+              ...game,
+              approval: clamp(game.approval - 1.5, 5, 98),
+              control: clamp(game.control - 4, 5, 98),
+              cabinet: game.cabinet.map((s) => (s.id === oldId ? candidate : s)),
+            });
+            showToast(`👔 Nuevo secretario: ${candidate.name}.`);
+            playSound('click');
+          }}
+        />
+      )}
+
+      {activeTab === 'caja' && (
+        <BudgetPanel
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setActiveTab(null)}
+          onAdjustTsg={(deltaPct) => {
+            const newRate = clamp(game.tsgRatePct + deltaPct, 60, 180);
+            commitGame({
+              ...game,
+              tsgRatePct: newRate,
+              approval: clamp(game.approval + (deltaPct > 0 ? -0.9 : 0.7), 5, 98),
+            });
+          }}
+          onRecoverInflationDelay={() => {
+            commitGame({
+              ...game,
+              tsgDelayPct: 0,
+              approval: clamp(game.approval - 1.2, 5, 98),
+            });
+            showToast('💰 Se recuperó el atraso inflacionario de la tasa.');
+            playSound('cash');
+          }}
+          onAdjustAreaBudget={(area, delta) => {
+            const newBudget = Math.max(250, game.secretariatBudgets[area] + delta);
+            const pctDelta = delta > 0 ? 5 : -5;
+            commitGame({
+              ...game,
+              secretariatBudgets: { ...game.secretariatBudgets, [area]: newBudget },
+              cabinet: game.cabinet.map((s) =>
+                s.area === area
+                  ? { ...s, realBudgetPct: clamp(s.realBudgetPct + pctDelta, 50, 130) }
+                  : s
+              ),
+              unionMood: clamp(game.unionMood + (delta < 0 ? -3 : 2), 0, 100),
+            });
+          }}
+          onSubmitRevenueOrdinance={(defId) => {
+            const res = submitOrdinance(game, defId);
+            if (res.error) return showToast(`⚠️ ${res.error}`);
+            commitGame(res.next);
+            showToast('🏛️ Ordenanza recaudatoria enviada al Concejo.');
+            playSound('click');
+          }}
+        />
+      )}
+
+      {/* Barra inferior de 6 pestañas */}
+      <BottomTabs
+        activeTab={activeTab}
+        claimsCount={game.claims.length}
+        readyWorksCount={readyWorksCount}
+        onSelectTab={(t) => {
+          setActiveTab((prev) => (prev === t ? null : t));
+          playSound('click');
+        }}
+      />
+
+      {/* Tarjeta de reclamo activo */}
+      {activeClaim && (
+        <ClaimCardModal
+          claim={activeClaim}
+          secretary={game.cabinet.find((s) => s.area === activeClaim.area) || game.cabinet[0]}
+          currency={game.currency}
+          usdRate={usdRate}
+          onClose={() => setActiveClaim(null)}
+          onChooseOption={(optId) => {
+            const res = resolveClaimOption(game, activeClaim.id, optId);
+            commitGame(res.next);
+            setActiveClaim(null);
+            triggerDecree(activeClaim.title, res.outcome);
+          }}
+          onDelegate={() => {
+            const res = delegateClaim(game, activeClaim.id);
+            commitGame(res.next);
+            setActiveClaim(null);
+            showToast(`👔 ${res.outcome}`);
+            playSound('click');
+          }}
+          onSnooze={() => {
+            commitGame(snoozeClaim(game, activeClaim.id));
+            setActiveClaim(null);
+            showToast('🗄️ Reclamo cajoneado. Cuidado que escala.');
+            playSound('click');
+          }}
+        />
+      )}
+
+      {/* Modales secundarios */}
+      {overlay === 'barrio' && (
+        <BarrioTourModal
+          state={game}
+          barrio={activeBarrio}
+          onClose={() => setOverlay(null)}
+          onSelectBarrioId={(id) => {
+            const b = game.barrios.find((x) => x.id === id);
+            commitGame({ ...game, activeBarrioFocusId: id });
+            if (b) setFocusTarget({ x: b.x, y: b.y, zoom: 0.72, ts: Date.now() });
+          }}
+          onQuickWork={(defId, barrioId) => {
+            setOverlay(null);
+            handleLaunchWork(defId, barrioId);
+          }}
+        />
+      )}
+
+      {overlay === 'threat' && (
+        <ThreatModal
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setOverlay(null)}
+          onCampaign={() => {
+            commitGame({
+              ...game,
+              cash: game.cash - 72,
+              threat: { ...game.threat, level: Math.max(0, game.threat.level - 7) },
+            });
+            setOverlay(null);
+            showToast('♻️ Campaña de separación lanzada (−7 Relleno).');
+            playSound('aplausos');
+          }}
+          onGoToPlant={() => {
+            setOverlay(null);
+            setActiveTab('acciones');
+          }}
+        />
+      )}
+
+      {overlay === 'goals' && (
+        <GoalsAndRulesModal state={game} usdRate={usdRate} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === 'advisor' && (
+        <AdvisorModal state={game} usdRate={usdRate} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === 'achievements' && (
+        <AchievementsModal state={game} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === 'environment' && (
+        <EnvironmentModal state={game} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === 'menu' && (
+        <MenuModal
+          state={game}
+          usdRate={usdRate}
+          onClose={() => setOverlay(null)}
+          onToggleCurrency={() =>
+            commitGame({ ...game, currency: game.currency === 'ARS' ? 'USD' : 'ARS' })
+          }
+          onOpenTutorial={() => {
+            setOverlay(null);
+            setShowTutorial(true);
+          }}
+          onSaveNow={() => {
+            saveGame(game);
+            showToast('💾 Partida guardada en este navegador.');
+          }}
+          onExitToStart={() => {
+            setOverlay(null);
+            setGame(null);
+            setSaves(loadAllSaves());
+          }}
+        />
+      )}
+
+      {overlay === 'close_confirm' && (
+        <ModalShell
+          title={`FIN DE TURNO: ¿Cerrar ${MONTH_NAMES[game.monthIndex]}?`}
+          onClose={() => setOverlay(null)}
+        >
+          <div className="space-y-2 text-xs text-slate-200">
+            <div>Reclamos sin atender: <strong className="text-amber-300">{game.claims.length}</strong></div>
+            <div>Días restantes que avanzan: <strong>{Math.max(1, 30 - game.day + 1)} días</strong></div>
+            <div>Obras en curso: <strong>{game.works.filter((w) => w.status === 'en_curso').length}</strong></div>
+            <p className="text-slate-400">
+              Tus secretarios intentarán cerrar los reclamos de rutina. Los que queden abiertos pasarán al próximo mes con mayor urgencia.
+            </p>
+          </div>
+          <div className="flex gap-2 pt-2">
+            <button
+              onClick={() => setOverlay(null)}
+              className="flex-1 py-2.5 rounded-xl bg-[#26324a] text-slate-200 font-bold text-xs"
+            >
+              Seguir decidiendo
+            </button>
+            <button
+              onClick={handleCloseMonth}
+              className="flex-1 py-2.5 rounded-xl bg-[#4fb3ff] hover:bg-sky-300 text-slate-950 font-extrabold text-xs"
+            >
+              Cerrar mes ▶
+            </button>
+          </div>
+        </ModalShell>
+      )}
+
+      {/* Diario local de cierre de mes */}
+      {showNewspaper && game.lastNewspaper && (
+        <MonthSummaryModal
+          edition={game.lastNewspaper}
+          currency={game.currency}
+          usdRate={usdRate}
+          onContinue={() => setShowNewspaper(false)}
+        />
+      )}
+
+      {/* Entrevista radial EN VIVO (aparece después del diario) */}
+      {!showNewspaper && game.pendingRadio && !game.gameOver && (
+        <RadioInterviewModal
+          interview={game.pendingRadio}
+          state={game}
+          onFinish={(imageDelta, summary) => {
+            commitGame({
+              ...game,
+              approval: clamp(game.approval + imageDelta, 5, 98),
+              pendingRadio: null,
+            });
+            showToast(`🎙️ ${summary}`);
+          }}
+        />
+      )}
+
+      {/* Elecciones */}
+      {!showNewspaper && !game.pendingRadio && game.pendingElection && (
+        <ElectionModal
+          result={game.pendingElection}
+          onContinue={() => commitGame({ ...game, pendingElection: null })}
+          onReelect={() => commitGame(startReelectionMandate(game))}
+        />
+      )}
+
+      {/* Game Over */}
+      {!showNewspaper && !game.pendingElection && game.gameOver && (
+        <GameOverModal
+          gameOver={game.gameOver}
+          currency={game.currency}
+          usdRate={usdRate}
+          onRestart={() => {
+            setGame(null);
+            setSaves(loadAllSaves());
+          }}
+        />
+      )}
+
+      {/* Tutorial guiado */}
+      {showTutorial && !showNewspaper && !game.pendingRadio && (
+        <TutorialOverlay
+          onClose={() => {
+            setShowTutorial(false);
+            commitGame({ ...game, tutorialCompleted: true });
+          }}
+        />
+      )}
+    </div>
+  );
+}
