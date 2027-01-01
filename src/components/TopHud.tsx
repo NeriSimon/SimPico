@@ -53,50 +53,53 @@ export const TopHud: React.FC<TopHudProps> = ({
   return (
     <header className="fixed top-0 left-0 right-0 z-30 bg-[#1b2433]/95 backdrop-blur-md border-b border-slate-500/20 shadow-lg">
       {/* Fila 1: Avatar, ubicación, fecha y cerrar mes */}
-      <div className="px-2.5 sm:px-4 pt-2 pb-1.5 flex items-center justify-between gap-2">
+      <div className="px-2 sm:px-4 pt-1.5 pb-1 flex items-center justify-between gap-1.5">
         <button
           onClick={onOpenBarrioTour}
-          className="flex items-center gap-2 min-w-0 text-left hover:bg-white/5 rounded-xl pr-2 py-0.5 transition"
+          className="flex items-center gap-1.5 sm:gap-2 min-w-0 text-left hover:bg-white/5 rounded-xl pr-1.5 py-0.5 transition"
         >
-          <AvatarSvg id={state.playerAvatarId} size={34} />
+          <AvatarSvg id={state.playerAvatarId} size={30} />
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-bold text-white truncate leading-tight">
+            <div className="text-[11px] sm:text-sm font-bold text-white truncate leading-tight">
               {state.playerName}
             </div>
-            <div className="text-[11px] text-[#4fb3ff] flex items-center gap-0.5 truncate">
-              <MapPin size={11} /> General Pico · {activeBarrio.name} <ChevronRight size={11} />
+            <div className="text-[10px] sm:text-[11px] text-[#4fb3ff] flex items-center gap-0.5 truncate">
+              <MapPin size={10} /> <span className="hidden sm:inline">General Pico ·</span> {activeBarrio.name} <ChevronRight size={10} />
             </div>
           </div>
         </button>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="text-right hidden xs:block">
-            <div className="text-[11px] font-bold text-slate-100 tabular-nums">
+          <div className="text-right">
+            <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 tabular-nums leading-tight">
               {formatDateShort(state.day, state.monthIndex, state.year)}
             </div>
-            <div className="text-[10px] text-slate-400">
+            <div className="text-[9px] sm:text-[10px] text-slate-400 leading-tight">
               Mandato {state.mandateNumber}°
             </div>
           </div>
           <button
             onClick={onCloseMonthPrompt}
-            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#4fb3ff] hover:bg-sky-300 text-slate-950 font-extrabold text-[11px] sm:text-xs shadow transition whitespace-nowrap"
+            className="px-2 sm:px-3 py-1.5 rounded-xl bg-[#4fb3ff] hover:bg-sky-300 text-slate-950 font-extrabold text-[10.5px] sm:text-xs shadow transition whitespace-nowrap"
           >
-            Cerrar mes · {daysLeft}d
+            Cerrar · {daysLeft}d
           </button>
         </div>
       </div>
 
       {/* Fila 2: Los 3 indicadores principales */}
-      <div className="px-2.5 sm:px-4 pb-1.5 grid grid-cols-3 gap-2 relative">
+      <div className="px-2 sm:px-4 pb-1.5 grid grid-cols-3 gap-1.5 sm:gap-2 relative">
         {/* Aprobación */}
         <button
           onClick={() => setPopover((p) => (p === 'approval' ? null : 'approval'))}
-          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2.5 py-1.5 text-left border border-slate-500/15 transition"
+          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
         >
           <div className="flex items-baseline justify-between gap-1">
-            <span className="text-[10px] text-slate-300 font-semibold truncate">Aprobación</span>
-            <span className="text-xs font-extrabold text-white tabular-nums">
+            <span className="text-[9.5px] sm:text-[10px] text-slate-300 font-semibold whitespace-nowrap">
+              <span className="sm:hidden">Aprob.</span>
+              <span className="hidden sm:inline">Aprobación</span>
+            </span>
+            <span className="text-[11px] sm:text-xs font-extrabold text-white tabular-nums whitespace-nowrap">
               {formatPct(state.approval, 1)}
             </span>
           </div>
@@ -108,11 +111,14 @@ export const TopHud: React.FC<TopHudProps> = ({
         {/* Presupuesto */}
         <button
           onClick={onOpenBudget}
-          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2.5 py-1.5 text-left border border-slate-500/15 transition"
+          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
         >
           <div className="flex items-baseline justify-between gap-1">
-            <span className="text-[10px] text-slate-300 font-semibold truncate">Presupuesto</span>
-            <span className={`text-xs font-extrabold tabular-nums ${state.cash < 0 ? 'text-red-400' : 'text-emerald-300'}`}>
+            <span className="text-[9.5px] sm:text-[10px] text-slate-300 font-semibold whitespace-nowrap">
+              <span className="sm:hidden">Caja</span>
+              <span className="hidden sm:inline">Presupuesto</span>
+            </span>
+            <span className={`text-[10.5px] sm:text-xs font-extrabold tabular-nums whitespace-nowrap ${state.cash < 0 ? 'text-red-400' : 'text-emerald-300'}`}>
               {formatMoney(state.cash, state.currency, usdRate)}
             </span>
           </div>
@@ -127,11 +133,14 @@ export const TopHud: React.FC<TopHudProps> = ({
         {/* Control político */}
         <button
           onClick={() => setPopover((p) => (p === 'control' ? null : 'control'))}
-          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2.5 py-1.5 text-left border border-slate-500/15 transition"
+          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
         >
           <div className="flex items-baseline justify-between gap-1">
-            <span className="text-[10px] text-slate-300 font-semibold truncate">Control político</span>
-            <span className="text-xs font-extrabold text-white tabular-nums">
+            <span className="text-[9.5px] sm:text-[10px] text-slate-300 font-semibold whitespace-nowrap">
+              <span className="sm:hidden">Control</span>
+              <span className="hidden sm:inline">Control político</span>
+            </span>
+            <span className="text-[11px] sm:text-xs font-extrabold text-white tabular-nums whitespace-nowrap">
               {formatPct(state.control, 1)}
             </span>
           </div>
@@ -187,7 +196,7 @@ export const TopHud: React.FC<TopHudProps> = ({
       </div>
 
       {/* Fila 3: Sub-barra de estado con Elección, Meta trimestral, Sonido y Menú + VERSIÓN */}
-      <div className="px-2.5 sm:px-4 py-1 bg-[#141c28]/80 border-t border-slate-500/10 flex items-center justify-between gap-2 text-[11px]">
+      <div className="px-2 sm:px-4 py-1 bg-[#141c28]/85 border-t border-slate-500/10 flex items-center justify-between gap-1.5 text-[10.5px] sm:text-[11px]">
         <button
           onClick={onOpenGoals}
           className="text-slate-200 hover:text-[#4fb3ff] font-semibold flex items-center gap-1 truncate"

@@ -113,7 +113,7 @@ export default function App() {
     commitGame(next);
     setActiveTab(null);
     setShowTutorial(true);
-    setFocusTarget({ x: 40, y: -40, zoom: 0.31, ts: Date.now() });
+    setFocusTarget({ x: 0, y: 10, zoom: window.innerWidth < 640 ? 0.74 : 0.86, ts: Date.now() });
     playSound('aplausos');
   };
 
@@ -121,7 +121,7 @@ export default function App() {
     setGame(s);
     setActiveTab(null);
     setShowTutorial(!s.tutorialCompleted);
-    setFocusTarget({ x: 0, y: -40, zoom: 0.45, ts: Date.now() });
+    setFocusTarget({ x: 0, y: 10, zoom: window.innerWidth < 640 ? 0.74 : 0.86, ts: Date.now() });
     playSound('click');
   };
 
@@ -256,7 +256,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#1b2433]">
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#94d577]">
       {/* Mapa isométrico 2.5D real de General Pico */}
       <IsometricMap
         barrios={game.barrios}

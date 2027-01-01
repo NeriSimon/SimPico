@@ -1,28 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Centro: Plaza San Martín, General Pico, La Pampa
-const CENTER_LAT = -35.6566;
-const CENTER_LON = -63.7568;
-// Bbox urbana + Laguna Delfín Pérez + Parque Industrial + Zona Franca
+// Centro exacto: Plaza General San Martín, General Pico, La Pampa (verificado en OSM)
+const CENTER_LAT = -35.659137;
+const CENTER_LON = -63.757585;
+
+// Bbox completa: planta urbana + Parque Delfín Pérez (Laguna) + Aeropuerto + Parque Industrial + Zona Franca
 const BBOX = {
-  south: -35.692,
-  west: -63.798,
-  north: -35.622,
-  east: -63.710,
+  south: -35.702,
+  west: -63.796,
+  north: -35.628,
+  east: -63.686,
 };
 
 const M_PER_LAT = 111320;
 const M_PER_LON = 111320 * Math.cos((CENTER_LAT * Math.PI) / 180);
 
 function toMeters(lat, lon) {
-  // x: Este (+), y: Sur (+) para canvas
+  // x: Este (+), y: Sur (+)
   const x = (lon - CENTER_LON) * M_PER_LON;
   const y = (CENTER_LAT - lat) * M_PER_LAT;
   return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
 }
 
-function simplifyPoints(pts, minDist = 8) {
+function simplifyPoints(pts, minDist = 7) {
   if (pts.length <= 2) return pts;
   const out = [pts[0]];
   let last = pts[0];
@@ -47,28 +48,43 @@ const ENDPOINTS = [
 async function queryOverpass(ql) {
   let lastErr;
   for (const url of ENDPOINTS) {
-    try {
-      console.log(`Consultando ${url} ...`);
-      const body = new URLSearchParams({ data: ql }).toString();
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'User-Agent': 'SimPicoMapBuilder/1.0 (https://github.com/NeriSimon/SimPico)',
-          Accept: 'application/json',
-        },
-        body,
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        console.log(`Consultando ${url} (intento ${attempt})...`);
+        const body = new URLSearchParams({ data: ql }).toString();
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'User-Agent': 'SimPicoMapBuilder/2.0 (https://github.com/NeriSimon/SimPico)',
+            Accept: 'application/json',
+          },
+          body,
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} ${res.statusText}`);
+        }
+        return await res.json();
+      } catch (err) {
+        console.warn(`Fallo en ${url} intento ${attempt}:`, err.message);
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 1200));
       }
-      return await res.json();
-    } catch (err) {
-      console.warn(`Fallo en ${url}:`, err.message);
-      lastErr = err;
     }
   }
   throw lastErr;
+}
+
+function classifyBuilding(tags, w, d) {
+  const b = tags.building || '';
+  const am = tags.amenity || '';
+  if (am === 'hospital' || am === 'clinic' || b === 'hospital') return 'hospital';
+  if (am === 'school' || am === 'university' || am === 'college' || b === 'school' || b === 'university') return 'school';
+  if (am === 'townhall' || b === 'civic' || b === 'public') return 'civic';
+  if (b === 'industrial' || b === 'warehouse' || Math.max(w, d) >= 38) return 'ind';
+  if (b === 'commercial' || b === 'retail' || tags.shop) return 'com';
+  if (b === 'apartments' || Number(tags['building:levels'] || 0) >= 3) return 'tall';
+  return 'res';
 }
 
 async function main() {
@@ -76,40 +92,38 @@ async function main() {
 
   const roadsQuery = `[out:json][timeout:60];
 (
-  way["highway"~"trunk|primary|secondary|tertiary|residential|unclassified"](${b});
+  way["highway"~"trunk|primary|secondary|tertiary|residential|unclassified|living_street"](${b});
   way["railway"="rail"](${b});
+  way["aeroway"~"runway|taxiway"](${b});
 );
 out body geom;`;
 
   const featuresQuery = `[out:json][timeout:60];
 (
-  way["leisure"~"park|pitch|recreation_ground"](${b});
+  way["leisure"~"park|pitch|recreation_ground|playground|sports_centre|stadium"](${b});
   way["landuse"~"grass|recreation_ground|meadow|industrial"](${b});
   way["natural"="water"](${b});
   relation["natural"="water"](${b});
-  way["amenity"~"school|hospital|clinic|townhall|university|library|theatre|police|fire_station"](${b});
-  node["amenity"~"school|hospital|clinic|townhall|university|library|theatre|police|fire_station"](${b});
+  nwr["amenity"~"hospital|clinic|school|university|townhall|police|fire_station|library|theatre|bus_station|fuel|arts_centre"](${b});
+  nwr["leisure"~"stadium|sports_centre"](${b});
+  nwr["shop"~"supermarket|mall|department_store"](${b});
 );
 out body geom;`;
 
   const buildingsQuery = `[out:json][timeout:60];
 (
-  way["building"](-35.676,-63.778,-35.638,-63.736);
+  way["building"](${b});
 );
 out body geom;`;
 
   const roadsData = await queryOverpass(roadsQuery);
   const featData = await queryOverpass(featuresQuery);
-  let buildData = { elements: [] };
-  try {
-    buildData = await queryOverpass(buildingsQuery);
-  } catch (e) {
-    console.warn('No se pudieron descargar edificios, se generarán por manzana:', e.message);
-  }
+  const buildData = await queryOverpass(buildingsQuery);
 
   const roads = [];
   const rails = [];
-  const seenNamedCenters = new Map();
+  const runways = [];
+  const seenLabels = new Map();
   const roadLabels = [];
 
   for (const el of roadsData.elements || []) {
@@ -118,10 +132,16 @@ out body geom;`;
     const pts = simplifyPoints(rawPts, 7);
     if (pts.length < 2) continue;
     const tags = el.tags || {};
+
     if (tags.railway === 'rail') {
       rails.push(pts);
       continue;
     }
+    if (tags.aeroway === 'runway' || tags.aeroway === 'taxiway') {
+      runways.push({ t: tags.aeroway, p: pts });
+      continue;
+    }
+
     const hw = tags.highway || 'residential';
     const typeMap = {
       trunk: 'trunk',
@@ -130,38 +150,62 @@ out body geom;`;
       tertiary: 'tertiary',
       residential: 'residential',
       unclassified: 'residential',
+      living_street: 'residential',
     };
     const t = typeMap[hw] || 'residential';
-    const name = tags.name || tags.ref || '';
+    const rawName = (tags.name || tags.ref || '').trim();
+    const shortName = rawName
+      .replace(/^Avenida\s+/i, 'Av. ')
+      .replace(/^Calle\s+/i, 'Calle ')
+      .replace(/General José de San Martín/i, 'San Martín');
+
     roads.push({
       t,
-      n: name || undefined,
+      n: rawName || undefined,
       p: pts,
     });
 
-    if (name && pts.length >= 2) {
-      const mid = pts[Math.floor(pts.length / 2)];
-      const prev = seenNamedCenters.get(name);
-      const isTooClose =
-        prev &&
-        prev.some(([px, py]) => (px - mid[0]) ** 2 + (py - mid[1]) ** 2 < 420 * 420);
-      if (!isTooClose) {
-        const p0 = pts[0];
-        const p1 = pts[pts.length - 1];
-        const angle = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+    if (shortName && pts.length >= 2) {
+      // Buscar el segmento más largo para ubicar la etiqueta sobre el asfalto
+      let bestLen = 0;
+      let bestMid = pts[0];
+      let bestAngle = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const c = pts[i + 1];
+        const segLen = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (segLen > bestLen) {
+          bestLen = segLen;
+          bestMid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+          bestAngle = Math.atan2(c[1] - a[1], c[0] - a[0]);
+        }
+      }
+      if (bestLen < 42) continue;
+      // Normalizar ángulo para que nunca quede de cabeza
+      while (bestAngle > Math.PI / 2) bestAngle -= Math.PI;
+      while (bestAngle < -Math.PI / 2) bestAngle += Math.PI;
+
+      const prev = seenLabels.get(shortName) || [];
+      const minSpacing = t === 'primary' || t === 'trunk' ? 320 : 250;
+      const tooClose = prev.some(
+        ([px, py]) => (px - bestMid[0]) ** 2 + (py - bestMid[1]) ** 2 < minSpacing * minSpacing
+      );
+      if (!tooClose) {
         roadLabels.push({
-          n: name,
-          x: Math.round(mid[0]),
-          y: Math.round(mid[1]),
-          a: Math.round(angle * 100) / 100,
+          n: shortName,
+          x: Math.round(bestMid[0]),
+          y: Math.round(bestMid[1]),
+          a: Math.round(bestAngle * 100) / 100,
           t,
         });
-        seenNamedCenters.set(name, [...(prev || []), mid]);
+        prev.push(bestMid);
+        seenLabels.set(shortName, prev);
       }
     }
   }
 
   const parks = [];
+  const pitches = [];
   const water = [];
   const industrial = [];
   const pois = [];
@@ -171,22 +215,24 @@ out body geom;`;
     if (el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length >= 3) {
       const poly = simplifyPoints(
         el.geometry.map((g) => toMeters(g.lat, g.lon)),
-        10
+        8
       );
       if (poly.length < 3) continue;
       if (tags.natural === 'water') {
         water.push(poly);
       } else if (tags.landuse === 'industrial') {
         industrial.push(poly);
+      } else if (tags.leisure === 'pitch' || tags.leisure === 'stadium') {
+        pitches.push(poly);
       } else if (tags.leisure || tags.landuse) {
         parks.push(poly);
       }
-      if (tags.amenity && tags.name) {
+      if ((tags.amenity || tags.shop || tags.leisure === 'stadium' || tags.leisure === 'sports_centre') && tags.name) {
         const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
         const cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
         pois.push({
           n: tags.name,
-          k: tags.amenity,
+          k: tags.amenity || tags.shop || tags.leisure,
           x: Math.round(cx),
           y: Math.round(cy),
         });
@@ -197,33 +243,27 @@ out body geom;`;
           if (m.role === 'outer' && Array.isArray(m.geometry) && m.geometry.length >= 3) {
             const poly = simplifyPoints(
               m.geometry.map((g) => toMeters(g.lat, g.lon)),
-              14
+              12
             );
             if (poly.length >= 3) water.push(poly);
           }
         }
       }
-    } else if (el.type === 'node' && tags.amenity && tags.name) {
+    } else if (el.type === 'node' && tags.name && (tags.amenity || tags.shop)) {
       const [x, y] = toMeters(el.lat, el.lon);
       pois.push({
         n: tags.name,
-        k: tags.amenity,
+        k: tags.amenity || tags.shop,
         x: Math.round(x),
         y: Math.round(y),
       });
     }
   }
 
-  // Muestrear edificios reales para mantener el bundle liviano y fluido a 60fps
+  // TODOS los edificios reales de OSM sin recortar muestras
   const buildings = [];
-  const rawBuildings = (buildData.elements || []).filter(
-    (el) => el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length >= 3
-  );
-  const maxBuildings = 1200;
-  const step = Math.max(1, Math.ceil(rawBuildings.length / maxBuildings));
-
-  for (let i = 0; i < rawBuildings.length; i += step) {
-    const el = rawBuildings[i];
+  for (const el of buildData.elements || []) {
+    if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 3) continue;
     const pts = el.geometry.map((g) => toMeters(g.lat, g.lon));
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const [x, y] of pts) {
@@ -234,31 +274,30 @@ out body geom;`;
     }
     const w = maxX - minX;
     const d = maxY - minY;
-    if (w < 4 || d < 4 || w > 220 || d > 220) continue;
+    if (w < 4 || d < 4 || w > 260 || d > 260) continue;
     const cx = Math.round((minX + maxX) / 2);
     const cy = Math.round((minY + maxY) / 2);
     const tags = el.tags || {};
+    const kind = classifyBuilding(tags, w, d);
     const levels = parseInt(tags['building:levels'] || '0', 10);
     const h =
       levels > 0
-        ? Math.min(48, Math.max(8, levels * 5.5))
-        : tags.building === 'commercial' || tags.building === 'industrial' || tags.building === 'retail'
-          ? 12 + (i % 8)
-          : tags.building === 'apartments'
-            ? 20 + (i % 14)
-            : 7 + (i % 7);
-    const c =
-      tags.building === 'industrial'
-        ? 'ind'
-        : tags.building === 'commercial' || tags.building === 'retail'
-          ? 'com'
-          : levels >= 4 || tags.building === 'apartments'
-            ? 'tall'
-            : 'res';
-    buildings.push([cx, cy, Math.round(w), Math.round(d), Math.round(h), c]);
+        ? Math.min(54, Math.max(9, levels * 6.5))
+        : kind === 'hospital' || kind === 'civic'
+          ? 24
+          : kind === 'school'
+            ? 14
+            : kind === 'ind'
+              ? 13
+              : kind === 'tall'
+                ? 28
+                : kind === 'com'
+                  ? 12
+                  : 8 + (Math.abs(cx + cy) % 5);
+    buildings.push([cx, cy, Math.round(w), Math.round(d), Math.round(h), kind]);
   }
 
-  // Deduplicar POIs por nombre cercano
+  // Deduplicar POIs
   const uniquePois = [];
   for (const poi of pois) {
     const dup = uniquePois.some(
@@ -277,19 +316,23 @@ out body geom;`;
       generatedAt: new Date().toISOString(),
       roadCount: roads.length,
       railCount: rails.length,
+      runwayCount: runways.length,
       parkCount: parks.length,
+      pitchCount: pitches.length,
       waterCount: water.length,
       buildingCount: buildings.length,
       poiCount: uniquePois.length,
     },
     roads,
-    roadLabels: roadLabels.slice(0, 220),
+    roadLabels: roadLabels.slice(0, 420),
     rails,
+    runways,
     parks,
+    pitches,
     water,
     industrial,
     buildings,
-    pois: uniquePois.slice(0, 80),
+    pois: uniquePois.slice(0, 140),
   };
 
   const outDir = path.resolve('src/data');

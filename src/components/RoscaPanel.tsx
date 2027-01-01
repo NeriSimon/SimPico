@@ -41,7 +41,7 @@ export const RoscaPanel: React.FC<RoscaPanelProps> = ({
 
   return (
     <div className="fixed inset-x-0 bottom-[62px] z-30 flex justify-center px-2 sm:px-4 pointer-events-none">
-      <div className="w-full max-w-2xl max-h-[72vh] rounded-t-2xl sm:rounded-2xl bg-[#1b2433]/98 backdrop-blur-md border border-slate-500/30 shadow-2xl flex flex-col pointer-events-auto animate-sheet mb-0 sm:mb-2">
+      <div className="w-full max-w-2xl max-h-[70dvh] rounded-t-2xl sm:rounded-2xl bg-[#1b2433]/98 backdrop-blur-md border border-slate-500/30 shadow-2xl flex flex-col pointer-events-auto animate-sheet mb-0 sm:mb-2">
         <div className="px-4 py-3 border-b border-slate-500/20 flex items-center justify-between">
           <div>
             <h2 className="font-extrabold text-white text-base">🤝 La rosca</h2>
@@ -70,7 +70,7 @@ export const RoscaPanel: React.FC<RoscaPanelProps> = ({
           </span>
         </div>
 
-        <div className="px-3 pt-2 pb-1 flex gap-1 overflow-x-auto border-b border-slate-500/15">
+        <div className="shrink-0 px-3 py-2 flex gap-1.5 overflow-x-auto border-b border-slate-500/15">
           {[
             { id: 'concejo', label: '🏛️ Concejo' },
             { id: 'referentes', label: '🧉 Referentes' },

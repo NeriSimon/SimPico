@@ -58,7 +58,7 @@ export const FloatingWidgets: React.FC<FloatingWidgetsProps> = ({
   return (
     <>
       {/* Arriba izquierda: Amenaza del mandato + Buscar */}
-      <div className="fixed top-[120px] sm:top-[124px] left-2.5 sm:left-3 z-20 flex flex-col gap-1.5">
+      <div className="fixed top-[126px] sm:top-[126px] left-2 sm:left-3 z-20 flex flex-col gap-1.5">
         <button
           onClick={onOpenThreat}
           className={`px-3 py-1.5 rounded-full border backdrop-blur-md shadow-lg text-xs font-bold flex items-center gap-1.5 transition hover:scale-[1.03] ${threatColor}`}
@@ -110,10 +110,10 @@ export const FloatingWidgets: React.FC<FloatingWidgetsProps> = ({
       </div>
 
       {/* Arriba derecha: 4 botones circulares */}
-      <div className="fixed top-[120px] sm:top-[124px] right-2.5 sm:right-3 z-20 flex flex-col gap-2 items-end">
+      <div className="fixed top-[126px] sm:top-[126px] right-2 sm:right-3 z-20 flex flex-col gap-1.5 sm:gap-2 items-end">
         <button
           onClick={() => setShowLayers((v) => !v)}
-          className={`w-10 h-10 rounded-full border shadow-lg flex items-center justify-center transition ${
+          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border shadow-lg flex items-center justify-center transition ${
             heatmap !== 'none' || showLayers
               ? 'bg-[#4fb3ff] text-slate-950 border-sky-200'
               : 'bg-[#1b2433]/92 hover:bg-[#26324a] text-slate-100 border-slate-500/30'
@@ -150,18 +150,18 @@ export const FloatingWidgets: React.FC<FloatingWidgetsProps> = ({
 
         <button
           onClick={onOpenAdvisor}
-          className="w-10 h-10 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-500/30 shadow-lg flex items-center justify-center text-slate-100"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-500/30 shadow-lg flex items-center justify-center text-slate-100"
           title="Asesor — Jefe de Gabinete"
         >
-          <HelpCircle size={18} />
+          <HelpCircle size={17} />
         </button>
 
         <button
           onClick={onOpenAchievements}
-          className="w-10 h-10 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-500/30 shadow-lg flex items-center justify-center text-amber-300 relative"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-500/30 shadow-lg flex items-center justify-center text-amber-300 relative"
           title="Logros"
         >
-          <Trophy size={17} />
+          <Trophy size={16} />
           <span className="absolute -bottom-1 -right-1 text-[9px] font-extrabold px-1 rounded-full bg-amber-500 text-slate-950">
             {state.achievements.filter((a) => a.unlocked).length}
           </span>
@@ -169,10 +169,10 @@ export const FloatingWidgets: React.FC<FloatingWidgetsProps> = ({
 
         <button
           onClick={onOpenEnvironment}
-          className="w-10 h-10 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-500/30 shadow-lg flex items-center justify-center text-[#4fb3ff]"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-500/30 shadow-lg flex items-center justify-center text-[#4fb3ff]"
           title="Tu entorno"
         >
-          <Users size={17} />
+          <Users size={16} />
         </button>
       </div>
     </>
