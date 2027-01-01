@@ -19,6 +19,7 @@ interface IsometricMapProps {
   placingWorkLabel?: string | null;
   onSelectClaim: (claim: Claim) => void;
   onSelectBarrio: (barrio: Barrio) => void;
+  onSelectWork?: (work: WorkOrder) => void;
   onPlaceWorkAt?: (wx: number, wy: number) => void;
 }
 
@@ -460,6 +461,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
   placingWorkLabel,
   onSelectClaim,
   onSelectBarrio,
+  onSelectWork,
   onPlaceWorkAt,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -971,30 +973,32 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         ctx.restore();
       }
 
-      // Capas de mapa de calor con polígonos oficiales de General Pico (admin_level=9)
+      // Capas de mapa de calor con polígonos oficiales exactos de General Pico (admin_level=9)
       if (heatmap !== 'none' && heatmap !== 'alumbrado') {
         const barrioPolys = MAP_DATA.barrioPolys || [];
         for (const b of barrios) {
           const hc = heatColor(heatmap, b);
-          const match = barrioPolys.find((p) => {
-            const pn = p.name.toLowerCase();
-            const bn = b.name.toLowerCase();
-            return pn === bn || bn.includes(pn) || pn.includes(bn);
-          });
-          if (match && match.rings.length > 0) {
+          const wantedNames = (b.osmPolyNames && b.osmPolyNames.length > 0 ? b.osmPolyNames : [b.name]).map((n) =>
+            n.toLowerCase()
+          );
+          const matches = barrioPolys.filter((p) => wantedNames.includes(p.name.toLowerCase()));
+          if (matches.length > 0) {
             ctx.fillStyle = hc.color;
             ctx.strokeStyle = hc.color.replace(/0\.\d+\)/, '0.88)');
             ctx.lineWidth = 2;
-            for (const ring of match.rings) {
-              ctx.beginPath();
-              ring.forEach(([px, py], idx) => {
-                const pt = toScreen(px, py, w, h);
-                if (idx === 0) ctx.moveTo(pt.sx, pt.sy);
-                else ctx.lineTo(pt.sx, pt.sy);
-              });
-              ctx.closePath();
-              ctx.fill();
-              ctx.stroke();
+            for (const match of matches) {
+              for (const ring of match.rings) {
+                if (ring.length < 3) continue;
+                ctx.beginPath();
+                ring.forEach(([px, py], idx) => {
+                  const pt = toScreen(px, py, w, h);
+                  if (idx === 0) ctx.moveTo(pt.sx, pt.sy);
+                  else ctx.lineTo(pt.sx, pt.sy);
+                });
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+              }
             }
           } else {
             const { sx, sy } = toScreen(b.x, b.y, w, h);
@@ -1070,38 +1074,121 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         ctx.restore();
       }
 
-      // Obras en curso (platea beige + cerco naranja + barra de progreso sobre el mapa)
+      const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
+      const pulse = (Math.sin(ts / 260) + 1) / 2;
+
+      // Obras en curso y listas para inaugurar (marcadores claros, etiquetados e interactivos)
       for (const wrk of works) {
         if (wrk.status === 'inaugurada') continue;
         const { sx, sy } = toScreen(wrk.x, wrk.y, w, h);
+        if (sx < -100 || sx > w + 100 || sy < -60 || sy > h + 60) continue;
+
+        const cleanName = wrk.name.trim();
+        const shortName = cleanName.length > 14 ? `${cleanName.slice(0, 13).trimEnd()}…` : cleanName;
+
         if (wrk.status === 'en_curso') {
-          ctx.fillStyle = '#d6c19c';
+          // 1) Lote de obra en el suelo con rayado diagonal y cerco punteado naranja
+          const pw = 32;
+          const ph = 18;
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(sx - pw / 2, sy - ph / 2, pw, ph, 4);
+          ctx.fillStyle = '#e7d7bc';
+          ctx.fill();
+          ctx.save();
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+          ctx.lineWidth = 3;
+          for (let d = -ph; d < pw + ph; d += 8) {
+            ctx.beginPath();
+            ctx.moveTo(sx - pw / 2 + d, sy + ph / 2);
+            ctx.lineTo(sx - pw / 2 + d + ph, sy - ph / 2);
+            ctx.stroke();
+          }
+          ctx.restore();
           ctx.strokeStyle = '#f97316';
           ctx.lineWidth = 2;
-          ctx.fillRect(sx - 18, sy - 12, 36, 24);
-          ctx.strokeRect(sx - 18, sy - 12, 36, 24);
-          const pct = Math.max(0.05, Math.min(1, (wrk.daysTotal - wrk.daysLeft) / Math.max(1, wrk.daysTotal)));
-          ctx.fillStyle = 'rgba(15,23,42,0.85)';
-          ctx.fillRect(sx - 18, sy + 15, 36, 5);
-          ctx.fillStyle = '#4fb3ff';
-          ctx.fillRect(sx - 18, sy + 15, 36 * pct, 5);
-        } else {
-          ctx.fillStyle = '#22c55e';
-          ctx.beginPath();
-          ctx.arc(sx, sy, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
           ctx.stroke();
-          ctx.font = '13px system-ui, sans-serif';
+          ctx.restore();
+
+          // 2) Píldora legible con ícono + nombre + días restantes + barra de progreso
+          const pct = Math.max(0.06, Math.min(1, (wrk.daysTotal - wrk.daysLeft) / Math.max(1, wrk.daysTotal)));
+          const label = `${wrk.emoji || '🚧'} ${shortName} · ${wrk.daysLeft}d`;
+          ctx.font = '800 10px system-ui, -apple-system, sans-serif';
+          const tw = ctx.measureText(label).width;
+          const bw = Math.max(92, tw + 16);
+          const bh = 26;
+          const bx = sx - bw / 2;
+          const by = sy - 37;
+
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#f8fafc';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('✂️', sx, sy + 0.5);
+          ctx.fillText(label, sx, by + 10.5);
+
+          // Barra de progreso redondeada dentro de la píldora
+          const barX = bx + 7;
+          const barY = by + 18.5;
+          const barW = bw - 14;
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.roundRect(barX, barY, barW, 4, 2);
+          ctx.fill();
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.roundRect(barX, barY, Math.max(4, barW * pct), 4, 2);
+          ctx.fill();
+          ctx.restore();
+
+          placedBoxes.push({ x1: bx - 4, y1: by - 3, x2: bx + bw + 4, y2: sy + ph / 2 + 4 });
+        } else {
+          // Lista para inaugurar: píldora verde esmeralda pulsante
+          const label = `✂️ Inaugurar · ${shortName}`;
+          ctx.font = '800 10.5px system-ui, -apple-system, sans-serif';
+          const tw = ctx.measureText(label).width;
+          const bw = tw + 18;
+          const bh = 24;
+          const bx = sx - bw / 2;
+          const by = sy - 30;
+
+          ctx.save();
+          ctx.strokeStyle = '#22c55e';
+          ctx.globalAlpha = 0.65 - pulse * 0.4;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(bx - pulse * 4, by - pulse * 3, bw + pulse * 8, bh + pulse * 6, 12);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+
+          ctx.fillStyle = '#16a34a';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 12);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, sx, by + bh / 2 + 0.5);
+          ctx.restore();
+
+          placedBoxes.push({ x1: bx - 4, y1: by - 3, x2: bx + bw + 4, y2: by + bh + 4 });
         }
       }
 
       // Etiquetas de barrios (con decluttering para los 20 barrios oficiales) + píldoras de edificios públicos
-      const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
       for (const b of barrios) {
         const { sx, sy } = toScreen(b.x, b.y, w, h);
         if (sx < -80 || sx > w + 80 || sy < -40 || sy > h + 40) continue;
@@ -1166,7 +1253,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       }
 
       // Pines interactivos de reclamos y emergencias
-      const pulse = (Math.sin(ts / 260) + 1) / 2;
       for (const c of claims) {
         if (c.resolved) continue;
         const { sx, sy } = toScreen(c.x, c.y, w, h);
@@ -1279,6 +1365,17 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       if (Math.hypot(p.sx - sx, p.sy - sy) < 22) {
         onSelectClaim(c);
         return;
+      }
+    }
+
+    if (onSelectWork) {
+      for (const wrk of works) {
+        if (wrk.status === 'inaugurada') continue;
+        const p = toScreen(wrk.x, wrk.y, rect.width, rect.height);
+        if (Math.abs(p.sx - sx) < 62 && sy >= p.sy - 38 && sy <= p.sy + 18) {
+          onSelectWork(wrk);
+          return;
+        }
       }
     }
 

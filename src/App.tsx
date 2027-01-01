@@ -7,6 +7,7 @@ import {
   GameState,
   HeatmapLayerId,
   Secretary,
+  WorkOrder,
 } from './types/game';
 import {
   closeMonth,
@@ -23,7 +24,7 @@ import {
   submitOrdinance,
 } from './engine/simulation';
 import { AD_CAMPAIGNS } from './data/catalogs';
-import { deleteSave, fetchOfficialUsdRate, loadAllSaves, saveGame } from './engine/storage';
+import { deleteSave, fetchOfficialUsdRate, loadAllSaves, migrateGameState, saveGame } from './engine/storage';
 import { playSound, setMuted as setAudioMuted } from './engine/audio';
 import { clamp, formatMoney, MONTH_NAMES } from './engine/format';
 import { PUBLIC_WORKS } from './data/catalogs';
@@ -77,6 +78,7 @@ export default function App() {
   const [heatmap, setHeatmap] = useState<HeatmapLayerId>('none');
   const [focusTarget, setFocusTarget] = useState<{ x: number; y: number; zoom?: number; ts: number } | null>(null);
   const [activeClaim, setActiveClaim] = useState<Claim | null>(null);
+  const [selectedWork, setSelectedWork] = useState<WorkOrder | null>(null);
   const [overlay, setOverlay] = useState<OverlayType>(null);
   const [showNewspaper, setShowNewspaper] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -147,9 +149,12 @@ export default function App() {
   };
 
   const handleLoadSave = (s: GameState) => {
-    setGame(s);
+    const migrated = migrateGameState(s);
+    setGame(migrated);
+    saveGame(migrated);
+    setSaves(loadAllSaves());
     setActiveTab(null);
-    setShowTutorial(!s.tutorialCompleted);
+    setShowTutorial(!migrated.tutorialCompleted);
     setFocusTarget({ x: 0, y: 10, zoom: window.innerWidth < 640 ? 0.74 : 0.86, ts: Date.now() });
     playSound('click');
   };
@@ -312,6 +317,12 @@ export default function App() {
         placingWorkLabel={placingWork?.name || null}
         onSelectClaim={handleSelectClaim}
         onSelectBarrio={handleSelectBarrio}
+        onSelectWork={(wrk) => {
+          setSelectedWork(wrk);
+          setActiveTab(null);
+          setFocusTarget({ x: wrk.x, y: wrk.y, zoom: 0.9, ts: Date.now() });
+          playSound('click');
+        }}
         onPlaceWorkAt={(wx, wy) => {
           if (!placingWork) return;
           // Proteger edificios públicos emblemáticos
@@ -656,6 +667,113 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Detalle de obra en curso o lista para inaugurar */}
+      {selectedWork && (() => {
+        const currentWork = game.works.find((w) => w.id === selectedWork.id) || selectedWork;
+        const pct = currentWork.status === 'lista_inaugurar'
+          ? 100
+          : Math.round(
+              Math.max(0, Math.min(100, ((currentWork.daysTotal - currentWork.daysLeft) / Math.max(1, currentWork.daysTotal)) * 100))
+            );
+        return (
+          <ModalShell
+            title={`${currentWork.emoji || '🚧'} ${currentWork.name}`}
+            onClose={() => setSelectedWork(null)}
+          >
+            <div className="space-y-3 text-xs text-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-white">{currentWork.barrioName}</div>
+                  {currentWork.schoolName && (
+                    <div className="text-[11px] text-slate-400">{currentWork.schoolName}</div>
+                  )}
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                    currentWork.status === 'lista_inaugurar'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                      : 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                  }`}
+                >
+                  {currentWork.status === 'lista_inaugurar' ? '✂️ Lista para inaugurar' : '🚧 En construcción'}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#0f172a]/70 border border-slate-600/40 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300 font-semibold">
+                    {currentWork.status === 'lista_inaugurar'
+                      ? '¡Obra terminada!'
+                      : `Faltan ${currentWork.daysLeft} día${currentWork.daysLeft === 1 ? '' : 's'} de ${currentWork.daysTotal}`}
+                  </span>
+                  <span className="font-black text-sky-300">{pct}%</span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-slate-700 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      currentWork.status === 'lista_inaugurar' ? 'bg-emerald-400' : 'bg-sky-400'
+                    }`}
+                    style={{ width: `${Math.max(4, pct)}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-[#0f172a]/60 border border-slate-600/30">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Inversión</div>
+                  <div className="text-sm font-black text-white mt-0.5">
+                    {formatMoney(currentWork.cost, game.currency, usdRate)}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#0f172a]/60 border border-slate-600/30">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Mant. mensual</div>
+                  <div className="text-sm font-black text-amber-300 mt-0.5">
+                    {formatMoney(currentWork.maintenanceMonthly, game.currency, usdRate)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={() => setSelectedWork(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-[#26324a] text-slate-200 font-bold text-xs"
+                >
+                  Cerrar
+                </button>
+                {currentWork.status === 'lista_inaugurar' ? (
+                  <button
+                    onClick={() => {
+                      const w = game.works.find((x) => x.id === currentWork.id);
+                      commitGame(inaugurateWork(game, currentWork.id));
+                      setSelectedWork(null);
+                      if (w) {
+                        setFocusTarget({ x: w.x, y: w.y, zoom: 0.95, ts: Date.now() });
+                        triggerDecree(w.name, `Corte de cinta en ${w.barrioName}. ¡Aprobación y control en alza!`, true);
+                      } else {
+                        showToast('🎉 ¡Obra inaugurada!');
+                      }
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs"
+                  >
+                    ✂️ Inaugurar obra ahora
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setSelectedWork(null);
+                      setActiveTab('obras');
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[#4fb3ff] hover:bg-sky-300 text-slate-950 font-extrabold text-xs"
+                  >
+                    Ver en pestaña Obras
+                  </button>
+                )}
+              </div>
+            </div>
+          </ModalShell>
+        );
+      })()}
 
       {/* Modales secundarios */}
       {overlay === 'barrio' && (

@@ -117,6 +117,7 @@ export interface Barrio {
   dumps: number; // basurales abiertos
   neighborQuotes: string[];
   landmarks: string[];
+  osmPolyNames?: string[];
 }
 
 export interface ClaimOption {

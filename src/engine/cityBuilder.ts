@@ -1,5 +1,6 @@
 import rawMapData from '../data/generalPicoMap.json';
 import rawOvertureData from '../data/overtureBuildings.json';
+import { MAP_LANDMARKS } from '../data/generalPico';
 
 export interface RoadSeg {
   t: 'trunk' | 'primary' | 'secondary' | 'tertiary' | 'residential';
@@ -252,6 +253,9 @@ export function getBuiltCity(): BuiltCity {
   const buildings: CityBuilding[] = [];
   const trees: CityTree[] = [];
   const publicSeen = new Set<string>();
+  const publicHospitals = MAP_LANDMARKS.filter((l) => l.kind === 'hospital');
+  const isNearPublicHospital = (x: number, y: number): boolean =>
+    publicHospitals.some((h) => Math.hypot(h.x - x, h.y - y) < 75);
 
   const tryAddBuilding = (raw: {
     x: number;
@@ -377,7 +381,14 @@ export function getBuiltCity(): BuiltCity {
     tryAddBuilding({
       x: cx, y: cy, w: Math.min(48, Math.max(w, d)), d: Math.min(34, Math.min(w, d)), h: Math.min(20, h),
       angle,
-      style: kind === 'hospital' ? 'hospital' : kind === 'school' ? 'school' : 'civic',
+      style:
+        kind === 'hospital'
+          ? isNearPublicHospital(cx, cy)
+            ? 'hospital'
+            : 'flat_house'
+          : kind === 'school'
+            ? 'school'
+            : 'civic',
       seed: hash2(cx, cy),
       force: false,
     });
@@ -393,7 +404,7 @@ export function getBuiltCity(): BuiltCity {
     const angle = ((angleDeg ?? (distC < 1900 ? -45 : 0)) * Math.PI) / 180;
 
     let style: BuildingStyle;
-    if (k === 'h') style = 'hospital';
+    if (k === 'h') style = isNearPublicHospital(cx, cy) ? 'hospital' : 'flat_house';
     else if (k === 's') style = 'school';
     else if (k === 'i' && distC > 440) style = 'warehouse';
     else if (k === 't' || (distC < 480 && seed < 0.34)) style = 'apartment';
