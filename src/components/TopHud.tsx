@@ -10,6 +10,7 @@ interface TopHudProps {
   state: GameState;
   usdRate: number;
   muted: boolean;
+  kpiDeltas?: { approval?: string; cash?: string; control?: string; id: number } | null;
   onToggleMute: () => void;
   onOpenMenu: () => void;
   onOpenBarrioTour: () => void;
@@ -24,6 +25,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   state,
   usdRate,
   muted,
+  kpiDeltas,
   onToggleMute,
   onOpenMenu,
   onOpenBarrioTour,
@@ -92,8 +94,18 @@ export const TopHud: React.FC<TopHudProps> = ({
         {/* Aprobación */}
         <button
           onClick={() => setPopover((p) => (p === 'approval' ? null : 'approval'))}
-          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
+          className="relative rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
         >
+          {kpiDeltas?.approval && (
+            <span
+              key={`ap_${kpiDeltas.id}`}
+              className={`animate-float-delta pointer-events-none absolute left-1/2 -bottom-2 z-50 px-1.5 py-0.5 rounded-full text-[10px] font-black shadow ${
+                kpiDeltas.approval.startsWith('+') ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'
+              }`}
+            >
+              {kpiDeltas.approval}
+            </span>
+          )}
           <div className="flex items-baseline justify-between gap-1">
             <span className="text-[9.5px] sm:text-[10px] text-slate-300 font-semibold whitespace-nowrap">
               <span className="sm:hidden">Aprob.</span>
@@ -111,8 +123,18 @@ export const TopHud: React.FC<TopHudProps> = ({
         {/* Presupuesto */}
         <button
           onClick={onOpenBudget}
-          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
+          className="relative rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
         >
+          {kpiDeltas?.cash && (
+            <span
+              key={`ca_${kpiDeltas.id}`}
+              className={`animate-float-delta pointer-events-none absolute left-1/2 -bottom-2 z-50 px-1.5 py-0.5 rounded-full text-[10px] font-black shadow whitespace-nowrap ${
+                kpiDeltas.cash.startsWith('+') ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'
+              }`}
+            >
+              {kpiDeltas.cash}
+            </span>
+          )}
           <div className="flex items-baseline justify-between gap-1">
             <span className="text-[9.5px] sm:text-[10px] text-slate-300 font-semibold whitespace-nowrap">
               <span className="sm:hidden">Caja</span>
@@ -122,10 +144,16 @@ export const TopHud: React.FC<TopHudProps> = ({
               {formatMoney(state.cash, state.currency, usdRate)}
             </span>
           </div>
-          <div className="h-1.5 rounded-full bg-slate-900/70 mt-1 overflow-hidden">
+          <div className="relative h-1.5 rounded-full bg-slate-900/70 mt-1 overflow-hidden">
             <div
-              className={`h-full transition-all ${state.cash < 0 ? 'bg-red-500' : 'bg-emerald-400'}`}
+              className={`h-full transition-all ${state.cash < 0 ? 'bg-red-500' : state.cash >= state.initialCash ? 'bg-emerald-400' : state.cash >= state.initialCash * 0.5 ? 'bg-amber-400' : 'bg-red-500'}`}
               style={{ width: `${cashPct}%` }}
+            />
+            {/* Raya blanca de referencia de caja inicial */}
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-white/90"
+              style={{ left: `${(1 / 1.6) * 100}%` }}
+              title="Caja inicial"
             />
           </div>
         </button>
@@ -133,8 +161,18 @@ export const TopHud: React.FC<TopHudProps> = ({
         {/* Control político */}
         <button
           onClick={() => setPopover((p) => (p === 'control' ? null : 'control'))}
-          className="rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
+          className="relative rounded-xl bg-[#26324a]/80 hover:bg-[#26324a] px-2 sm:px-2.5 py-1 text-left border border-slate-500/15 transition min-w-0"
         >
+          {kpiDeltas?.control && (
+            <span
+              key={`co_${kpiDeltas.id}`}
+              className={`animate-float-delta pointer-events-none absolute left-1/2 -bottom-2 z-50 px-1.5 py-0.5 rounded-full text-[10px] font-black shadow ${
+                kpiDeltas.control.startsWith('+') ? 'bg-sky-400 text-slate-950' : 'bg-rose-500 text-white'
+              }`}
+            >
+              {kpiDeltas.control}
+            </span>
+          )}
           <div className="flex items-baseline justify-between gap-1">
             <span className="text-[9.5px] sm:text-[10px] text-slate-300 font-semibold whitespace-nowrap">
               <span className="sm:hidden">Control</span>

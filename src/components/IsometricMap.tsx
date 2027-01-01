@@ -13,16 +13,18 @@ interface IsometricMapProps {
   barrios: Barrio[];
   claims: Claim[];
   works: WorkOrder[];
+  pavedBarrioIds: string[];
   heatmap: HeatmapLayerId;
   focusTarget: { x: number; y: number; zoom?: number; ts: number } | null;
-  selectingBarrioFor?: string | null;
+  placingWorkLabel?: string | null;
   onSelectClaim: (claim: Claim) => void;
   onSelectBarrio: (barrio: Barrio) => void;
+  onPlaceWorkAt?: (wx: number, wy: number) => void;
 }
 
 const ISO_Y = 0.68;
 const TILE_PX = 512;
-const MAX_TILES = 44;
+const MAX_TILES = 48;
 
 function shadeHex(hex: string, factor: number): string {
   const clean = hex.replace('#', '');
@@ -65,127 +67,134 @@ function drawBuilding(
 ) {
   const sx = toX(b.x);
   const sy = toY(b.y);
-  const sw = Math.max(4, b.w * scale);
-  const sd = Math.max(3.5, b.d * scale * ISO_Y);
-  const sh = Math.max(3, b.h * scale * 0.72);
+  const sw = Math.max(3.5, b.w * scale);
+  const sd = Math.max(3, b.d * scale * ISO_Y);
+  const sh = Math.max(2.5, b.h * scale * 0.65);
   const left = sx - sw / 2;
   const top = sy - sd / 2;
 
-  // Sombra proyectada diurna suave
+  // Sombra proyectada suave
   if (!isNight) {
-    ctx.fillStyle = 'rgba(28, 45, 32, 0.22)';
-    ctx.fillRect(left + Math.max(2, sw * 0.14), top + Math.max(1.5, sd * 0.16), sw, sd);
+    ctx.fillStyle = 'rgba(28, 48, 32, 0.2)';
+    ctx.fillRect(left + Math.max(1.5, sw * 0.12), top + Math.max(1.2, sd * 0.14), sw, sd);
   }
 
-  // Piletita celeste en patios
+  // Piletita celeste en patios traseros
   if (detailed && b.hasPool && !isNight) {
     const pw = Math.max(4, sw * 0.34);
     const pd = Math.max(3, sd * 0.32);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(left + sw + 2 - 1, top + sd * 0.45 - 1, pw + 2, pd + 2);
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillRect(left + sw + 1, top + sd * 0.45 - 1, pw + 2, pd + 2);
     ctx.fillStyle = '#38bdf8';
     ctx.fillRect(left + sw + 2, top + sd * 0.45, pw, pd);
   }
 
   const wall = isNight ? '#1e293b' : b.wallColor;
   const side = isNight ? '#131b29' : b.sideColor;
-  const roof = isNight ? '#263244' : b.roofColor;
+  const roof = isNight ? '#2a374b' : b.roofColor;
 
-  // Cuerpo / fachadas 2.5D
+  // Fachadas 2.5D cálidas
   const wallLeftW = sw * 0.74;
   ctx.fillStyle = wall;
   ctx.fillRect(left, top - sh, wallLeftW, sd + sh);
   ctx.fillStyle = side;
   ctx.fillRect(left + wallLeftW, top - sh, sw - wallLeftW, sd + sh);
 
-  // Contorno fino estilo ilustración limpia MuniSim
-  ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.75)' : 'rgba(51,65,85,0.28)';
-  ctx.lineWidth = Math.max(0.5, scale * 0.7);
+  ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.75)' : 'rgba(55,65,81,0.24)';
+  ctx.lineWidth = Math.max(0.45, scale * 0.55);
   ctx.strokeRect(left, top - sh, sw, sd + sh);
 
-  // Techo según estilo
   if (b.style === 'gable_house') {
-    const peakH = Math.max(3.5, sh * 0.58);
-    // Falda izquierda (iluminada)
+    const peakH = Math.max(3, sh * 0.54);
     ctx.fillStyle = roof;
     ctx.beginPath();
-    ctx.moveTo(left - 1, top - sh + sd * 0.52);
+    ctx.moveTo(left - 0.8, top - sh + sd * 0.52);
     ctx.lineTo(left + sw * 0.5, top - sh - peakH);
-    ctx.lineTo(left + sw + 1, top - sh + sd * 0.52);
+    ctx.lineTo(left + sw + 0.8, top - sh + sd * 0.52);
     ctx.closePath();
     ctx.fill();
 
-    // Falda frontal oscura (sombreada)
-    ctx.fillStyle = isNight ? '#1e293b' : shadeHex(b.roofColor, 0.85);
+    ctx.fillStyle = isNight ? '#1f2937' : shadeHex(b.roofColor, 0.84);
     ctx.beginPath();
-    ctx.moveTo(left - 1, top - sh + sd * 0.52);
+    ctx.moveTo(left - 0.8, top - sh + sd * 0.52);
     ctx.lineTo(left + sw * 0.5, top - sh - peakH);
-    ctx.lineTo(left + sw * 0.5, top - sh + sd * 0.92);
-    ctx.lineTo(left - 1, top - sh + sd);
+    ctx.lineTo(left + sw * 0.5, top - sh + sd * 0.94);
+    ctx.lineTo(left - 0.8, top - sh + sd);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Cumbrera fina
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
     ctx.beginPath();
     ctx.moveTo(left + sw * 0.5, top - sh - peakH);
-    ctx.lineTo(left + sw + 1, top - sh + sd * 0.52);
+    ctx.lineTo(left + sw + 0.8, top - sh + sd * 0.52);
     ctx.stroke();
-  } else {
-    // Techo plano
-    ctx.fillStyle = roof;
+  } else if (b.style === 'warehouse') {
+    // Galpón metálico con franjas acanaladas claras (nunca rectángulo gris liso)
+    ctx.fillStyle = isNight ? '#243041' : '#d6dee4';
     ctx.fillRect(left, top - sh, sw, sd);
     ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.8)' : 'rgba(71,85,105,0.32)';
     ctx.strokeRect(left, top - sh, sw, sd);
+    if (!isNight && sw > 12) {
+      ctx.strokeStyle = 'rgba(100,116,139,0.35)';
+      ctx.lineWidth = 1;
+      for (let gx = left + 5; gx < left + sw - 3; gx += 6) {
+        ctx.beginPath();
+        ctx.moveTo(gx, top - sh + 1);
+        ctx.lineTo(gx, top - sh + sd - 1);
+        ctx.stroke();
+      }
+      // Franja tragaluz celeste suave
+      ctx.fillStyle = 'rgba(125,211,252,0.5)';
+      ctx.fillRect(left + 4, top - sh + sd * 0.42, sw - 8, Math.max(2, sd * 0.16));
+    }
+  } else {
+    // Techo plano cálido (terraza, edificio, escuela, hospital, cívico)
+    ctx.fillStyle = roof;
+    ctx.fillRect(left, top - sh, sw, sd);
+    ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.8)' : 'rgba(71,85,105,0.3)';
+    ctx.strokeRect(left, top - sh, sw, sd);
 
-    // Detalle parapeto superior
-    if (detailed && sw > 10) {
-      ctx.fillStyle = isNight ? '#1e293b' : shadeHex(roof === '#ffffff' ? '#e2e8f0' : b.roofColor, 0.9);
+    if (detailed && sw > 10 && b.style !== 'hospital') {
+      ctx.fillStyle = isNight ? '#1e293b' : shadeHex(b.roofColor, 0.92);
       ctx.fillRect(left + 2, top - sh + 2, sw - 4, sd - 4);
     }
 
     // Cruz roja en Hospital y CAPS
     if (b.style === 'hospital') {
-      const cw = Math.max(5, Math.min(sw, sd) * 0.5);
-      const thick = Math.max(2, cw * 0.34);
+      const cw = Math.max(6, Math.min(sw, sd) * 0.56);
+      const thick = Math.max(2.2, cw * 0.34);
       ctx.fillStyle = '#ef4444';
       ctx.fillRect(sx - cw / 2, top - sh + sd / 2 - thick / 2, cw, thick);
       ctx.fillRect(sx - thick / 2, top - sh + sd / 2 - cw / 2, thick, cw);
     }
 
-    // Tanque de agua argentino azul/gris en terrazas
-    if (detailed && b.hasTank && sw > 8) {
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(left + sw * 0.65, top - sh + sd * 0.16, Math.max(2.5, 3.2 * scale), Math.max(3, 3.8 * scale));
-    }
-
-    // Toldo comercial
-    if (b.style === 'commercial' && b.awningColor) {
-      ctx.fillStyle = b.awningColor;
-      ctx.fillRect(left + 1, top + sd * 0.52, wallLeftW - 2, Math.max(2, 2.6 * scale));
+    // Tanque de agua celeste visible en terrazas y departamentos
+    if (detailed && b.hasTank && sw > 7) {
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(left + sw * 0.62, top - sh + sd * 0.15, Math.max(2.8, 3.6 * scale), Math.max(3.2, 4.2 * scale));
     }
   }
 
   // Ventanas / puertas en zoom detallado
   if (detailed && sw >= 8) {
-    const winColor = isNight ? 'rgba(253, 224, 71, 0.78)' : '#3b526b';
+    const winColor = isNight ? 'rgba(253, 224, 71, 0.8)' : '#3b526b';
     if (b.style === 'apartment' || b.style === 'hospital' || b.style === 'school' || b.style === 'civic') {
       const cols = Math.max(2, Math.min(5, Math.floor(wallLeftW / 5.5)));
-      const rows = Math.max(2, Math.min(6, Math.floor((sh + sd * 0.3) / 6)));
+      const rows = Math.max(2, Math.min(5, Math.floor((sh + sd * 0.25) / 6.2)));
       const gx = wallLeftW / (cols + 0.8);
-      const gy = (sh + sd * 0.25) / (rows + 0.8);
+      const gy = (sh + sd * 0.2) / (rows + 0.8);
       ctx.fillStyle = winColor;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          ctx.fillRect(left + 2 + c * gx, top - sh + sd + 1.5 + r * gy - sd * 0.1, Math.max(1.6, gx * 0.52), Math.max(1.8, gy * 0.52));
+          ctx.fillRect(left + 2 + c * gx, top - sh + sd + 1 + r * gy - sd * 0.08, Math.max(1.6, gx * 0.52), Math.max(1.8, gy * 0.52));
         }
       }
-    } else if (b.style === 'gable_house' || b.style === 'flat_house' || b.style === 'commercial') {
+    } else if (b.style === 'gable_house' || b.style === 'flat_house') {
       ctx.fillStyle = winColor;
-      ctx.fillRect(left + 2.5, top + sd * 0.56, Math.max(2, wallLeftW * 0.22), Math.max(2, 3 * scale));
-      ctx.fillStyle = b.style === 'commercial' ? '#1e293b' : '#7c4d35';
-      ctx.fillRect(left + wallLeftW * 0.55, top + sd * 0.58, Math.max(2, wallLeftW * 0.24), Math.max(3, 4.2 * scale));
+      ctx.fillRect(left + 2.2, top + sd * 0.56, Math.max(1.8, wallLeftW * 0.22), Math.max(2, 2.8 * scale));
+      ctx.fillStyle = '#7c4d35';
+      ctx.fillRect(left + wallLeftW * 0.55, top + sd * 0.58, Math.max(2, wallLeftW * 0.22), Math.max(2.8, 4 * scale));
     }
   }
 }
@@ -199,17 +208,15 @@ function drawTree(
   scale: number,
   isNight: boolean
 ) {
-  const rad = Math.max(2.6, r * scale);
+  const rad = Math.max(2.4, r * scale);
   if (rad < 2) return;
-  // Sombra
   ctx.fillStyle = isNight ? 'rgba(0,0,0,0.28)' : 'rgba(20, 48, 24, 0.2)';
   ctx.beginPath();
-  ctx.ellipse(x + rad * 0.25, y + rad * 0.35, rad * 0.95, rad * 0.55, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + rad * 0.22, y + rad * 0.32, rad * 0.9, rad * 0.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Tronco
   ctx.fillStyle = isNight ? '#1f2937' : '#6b4c35';
-  ctx.fillRect(x - rad * 0.18, y - rad * 0.1, rad * 0.36, rad * 0.55);
+  ctx.fillRect(x - rad * 0.16, y - rad * 0.1, rad * 0.32, rad * 0.5);
 
   const color = isNight
     ? '#163529'
@@ -224,20 +231,19 @@ function drawTree(
   if (kind === 'pine') {
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(x, y - rad * 1.45);
-    ctx.lineTo(x + rad * 0.85, y + rad * 0.1);
-    ctx.lineTo(x - rad * 0.85, y + rad * 0.1);
+    ctx.moveTo(x, y - rad * 1.4);
+    ctx.lineTo(x + rad * 0.8, y + rad * 0.1);
+    ctx.lineTo(x - rad * 0.8, y + rad * 0.1);
     ctx.closePath();
     ctx.fill();
   } else {
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(x, y - rad * 0.45, rad * 0.92, 0, Math.PI * 2);
+    ctx.arc(x, y - rad * 0.42, rad * 0.9, 0, Math.PI * 2);
     ctx.fill();
-    // Brillo superior
     ctx.fillStyle = isNight ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.22)';
     ctx.beginPath();
-    ctx.arc(x - rad * 0.25, y - rad * 0.72, rad * 0.45, 0, Math.PI * 2);
+    ctx.arc(x - rad * 0.22, y - rad * 0.68, rad * 0.42, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -246,18 +252,19 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
   barrios,
   claims,
   works,
+  pavedBarrioIds,
   heatmap,
   focusTarget,
-  selectingBarrioFor,
+  placingWorkLabel,
   onSelectClaim,
   onSelectBarrio,
+  onPlaceWorkAt,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cityRef = useRef(getBuiltCity());
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
-  // Cámara inicial centrada en Plaza San Martín con zoom detallado estilo MuniSim
-  const camRef = useRef({ x: 0, y: 10, zoom: isMobile ? 0.74 : 0.86 });
+  const camRef = useRef({ x: 0, y: 10, zoom: isMobile ? 0.72 : 0.84 });
   const targetCamRef = useRef<{ x: number; y: number; zoom: number } | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const lastPinchDistRef = useRef<number | null>(null);
@@ -267,11 +274,19 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     startY: 0,
   });
 
-  // Caché LRU de tiles offscreen 512x512
   const tileCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const pavedKeyRef = useRef<string>('');
   const [cursorHint, setCursorHint] = useState<'grab' | 'grabbing' | 'pointer'>('grab');
 
-  // Autos y colectivos animados
+  // Invalidar caché si se asfaltó un barrio nuevo
+  useEffect(() => {
+    const nextKey = [...pavedBarrioIds].sort().join(',');
+    if (nextKey !== pavedKeyRef.current) {
+      pavedKeyRef.current = nextKey;
+      tileCacheRef.current.clear();
+    }
+  }, [pavedBarrioIds]);
+
   const carsRef = useRef<{ seg: RoadSeg; progress: number; speed: number; color: string; dir: 1 | -1; isBus: boolean }[]>([]);
   useEffect(() => {
     const mainRoads = MAP_DATA.roads.filter(
@@ -297,7 +312,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     targetCamRef.current = {
       x: focusTarget.x,
       y: focusTarget.y * ISO_Y,
-      zoom: focusTarget.zoom ?? Math.max(camRef.current.zoom, isMobile ? 0.85 : 0.95),
+      zoom: focusTarget.zoom ?? Math.max(camRef.current.zoom, isMobile ? 0.82 : 0.94),
     };
   }, [focusTarget, isMobile]);
 
@@ -309,6 +324,14 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     };
   };
 
+  const toWorld = (sx: number, sy: number, w: number, h: number) => {
+    const cam = camRef.current;
+    return {
+      wx: (sx - w / 2) / cam.zoom + cam.x,
+      wy: ((sy - h / 2) / cam.zoom + cam.y) / ISO_Y,
+    };
+  };
+
   const clampCamera = () => {
     const c = camRef.current;
     c.x = Math.max(-2800, Math.min(5800, c.x));
@@ -316,12 +339,22 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     c.zoom = Math.max(0.24, Math.min(2.2, c.zoom));
   };
 
+  const isRoadAsphaltNow = (r: RoadSeg): boolean => {
+    if (r.s === 'asphalt') return true;
+    if (pavedBarrioIds.length === 0) return false;
+    const mid = r.p[Math.floor(r.p.length / 2)];
+    for (const id of pavedBarrioIds) {
+      const b = barrios.find((x) => x.id === id);
+      if (b && Math.hypot(mid[0] - b.x, mid[1] - b.y) < b.radius) return true;
+    }
+    return false;
+  };
+
   const getOrRenderTile = (lod: 'overview' | 'detail', tx: number, ty: number, isNight: boolean): HTMLCanvasElement => {
     const key = `${lod}_${isNight ? 'n' : 'd'}_${tx}_${ty}`;
     const cache = tileCacheRef.current;
     const hit = cache.get(key);
     if (hit) {
-      // LRU bump
       cache.delete(key);
       cache.set(key, hit);
       return hit;
@@ -345,28 +378,11 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     const toX = (wx: number) => (wx - originX) * scale;
     const toY = (wy: number) => (wy * ISO_Y - originIsoY) * scale;
 
-    // 1. Fondo pasto diurno estilo MuniSim
+    // 1. Fondo pasto diurno vibrante estilo MuniSim
     tctx.fillStyle = isNight ? '#111d29' : '#94d577';
     tctx.fillRect(0, 0, TILE_PX, TILE_PX);
 
-    // 2. Zonas industriales
-    tctx.fillStyle = isNight ? '#192230' : '#cfd5dc';
-    for (const poly of MAP_DATA.industrial) {
-      let ok = false;
-      for (const [px, py] of poly) {
-        if (px >= minWX && px <= maxWX && py >= minWY && py <= maxWY) { ok = true; break; }
-      }
-      if (!ok) continue;
-      tctx.beginPath();
-      poly.forEach(([px, py], idx) => {
-        if (idx === 0) tctx.moveTo(toX(px), toY(py));
-        else tctx.lineTo(toX(px), toY(py));
-      });
-      tctx.closePath();
-      tctx.fill();
-    }
-
-    // 3. Plazas y parques reales con caminos beige
+    // 2. Plazas y parques reales con caminos beige (sin parche gris industrial)
     for (const poly of MAP_DATA.parks) {
       let ok = false;
       for (const [px, py] of poly) {
@@ -384,10 +400,9 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       tctx.closePath();
       tctx.fill();
       tctx.strokeStyle = isNight ? '#1e3a32' : '#65b84b';
-      tctx.lineWidth = 1.5;
+      tctx.lineWidth = 1.4;
       tctx.stroke();
 
-      // Caminos beige cruzados en plazas principales
       if (lod === 'detail' && !isNight && poly.length >= 4) {
         cx /= poly.length;
         cy /= poly.length;
@@ -402,7 +417,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       }
     }
 
-    // 4. Canchas deportivas (líneas blancas de fútbol)
+    // 3. Canchas deportivas
     for (const poly of MAP_DATA.pitches || []) {
       let ok = false;
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -426,15 +441,13 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       tctx.lineWidth = 1.4;
       tctx.stroke();
       if (lod === 'detail') {
-        const mx = toX((minX + maxX) / 2);
-        const my = toY((minY + maxY) / 2);
         tctx.beginPath();
-        tctx.arc(mx, my, Math.max(4, (maxX - minX) * scale * 0.14), 0, Math.PI * 2);
+        tctx.arc(toX((minX + maxX) / 2), toY((minY + maxY) / 2), Math.max(4, (maxX - minX) * scale * 0.14), 0, Math.PI * 2);
         tctx.stroke();
       }
     }
 
-    // 5. Agua real (Laguna Delfín Pérez y espejos)
+    // 4. Agua real (Laguna Delfín Pérez)
     for (const poly of MAP_DATA.water) {
       let ok = false;
       for (const [px, py] of poly) {
@@ -454,7 +467,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       tctx.stroke();
     }
 
-    // 6. Pistas del aeropuerto
+    // 5. Pistas del aeropuerto
     for (const rw of MAP_DATA.runways || []) {
       tctx.strokeStyle = isNight ? '#334155' : '#64748b';
       tctx.lineWidth = (rw.t === 'runway' ? 30 : 12) * scale;
@@ -466,7 +479,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       tctx.stroke();
     }
 
-    // Recolectar chunks que tocan este tile
     const city = cityRef.current;
     const cs = city.chunkSize;
     const cMinX = Math.floor(minWX / cs);
@@ -477,7 +489,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     const tileRoads = new Set<RoadSeg>();
     const tileBuildings: CityBuilding[] = [];
     const tileTrees = [];
-    const tileWires = [];
     const tileLabels = [];
 
     for (let cx = cMinX; cx <= cMaxX; cx++) {
@@ -488,30 +499,73 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         if (bs) tileBuildings.push(...bs);
         const ts = city.treeChunks.get(k);
         if (ts) tileTrees.push(...ts);
-        if (lod === 'detail') {
-          const ws = city.wireChunks.get(k);
-          if (ws) tileWires.push(...ws);
-        }
         const ls = city.labelChunks.get(k);
         if (ls) tileLabels.push(...ls);
       }
     }
 
-    const roadsList = Array.from(tileRoads);
+    const asphaltRoads: RoadSeg[] = [];
+    const dirtRoads: RoadSeg[] = [];
+    tileRoads.forEach((r) => {
+      if (isRoadAsphaltNow(r)) asphaltRoads.push(r);
+      else dirtRoads.push(r);
+    });
 
-    // 7. Calles en 3 capas: vereda gris clara -> asfalto gris -> líneas amarillas/blancas
     const widthFor = (t: RoadSeg['t']) =>
       t === 'trunk' ? 18 : t === 'primary' ? 15 : t === 'secondary' ? 12 : t === 'tertiary' ? 10 : 8.5;
 
-    // Capa vereda / cordón
+    tctx.lineCap = 'round';
+    tctx.lineJoin = 'round';
+
+    // 6A. CALLES DE TIERRA (ocre/tierra pampeana, SIN vereda de cemento)
+    if (dirtRoads.length > 0) {
+      // Borde polvoriento
+      tctx.strokeStyle = isNight ? '#3d3024' : '#b28c5e';
+      for (const r of dirtRoads) {
+        tctx.lineWidth = (widthFor(r.t) + 2.5) * scale;
+        tctx.beginPath();
+        r.p.forEach(([px, py], idx) => {
+          if (idx === 0) tctx.moveTo(toX(px), toY(py));
+          else tctx.lineTo(toX(px), toY(py));
+        });
+        tctx.stroke();
+      }
+      // Calzada de tierra ocre
+      tctx.strokeStyle = isNight ? '#504031' : '#cfa97a';
+      for (const r of dirtRoads) {
+        tctx.lineWidth = widthFor(r.t) * scale;
+        tctx.beginPath();
+        r.p.forEach(([px, py], idx) => {
+          if (idx === 0) tctx.moveTo(toX(px), toY(py));
+          else tctx.lineTo(toX(px), toY(py));
+        });
+        tctx.stroke();
+      }
+      // Huellas sutiles
+      if (!isNight && lod === 'detail') {
+        tctx.save();
+        tctx.strokeStyle = 'rgba(155,116,71,0.35)';
+        tctx.lineWidth = 1.4;
+        tctx.setLineDash([7, 8]);
+        for (const r of dirtRoads) {
+          tctx.beginPath();
+          r.p.forEach(([px, py], idx) => {
+            if (idx === 0) tctx.moveTo(toX(px), toY(py));
+            else tctx.lineTo(toX(px), toY(py));
+          });
+          tctx.stroke();
+        }
+        tctx.restore();
+      }
+    }
+
+    // 6B. CALLES DE ASFALTO (vereda gris clara + asfalto gris oscuro + líneas amarillas)
     if (!isNight) {
-      tctx.lineCap = 'round';
-      tctx.lineJoin = 'round';
       for (const t of ['residential', 'tertiary', 'secondary', 'primary', 'trunk'] as const) {
         tctx.strokeStyle = '#dde3e9';
         tctx.lineWidth = (widthFor(t) + 7) * scale;
         tctx.beginPath();
-        for (const r of roadsList) {
+        for (const r of asphaltRoads) {
           if (r.t !== t) continue;
           r.p.forEach(([px, py], idx) => {
             if (idx === 0) tctx.moveTo(toX(px), toY(py));
@@ -522,18 +576,13 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       }
     }
 
-    // Capa asfalto
-    tctx.lineCap = 'round';
-    tctx.lineJoin = 'round';
     for (const t of ['residential', 'tertiary', 'secondary', 'primary', 'trunk'] as const) {
       tctx.strokeStyle = isNight
         ? t === 'primary' || t === 'trunk' ? '#334155' : '#253142'
-        : t === 'trunk' || t === 'primary'
-          ? '#4b5563'
-          : '#5c6673';
+        : t === 'trunk' || t === 'primary' ? '#4b5563' : '#5c6673';
       tctx.lineWidth = widthFor(t) * scale;
       tctx.beginPath();
-      for (const r of roadsList) {
+      for (const r of asphaltRoads) {
         if (r.t !== t) continue;
         r.p.forEach(([px, py], idx) => {
           if (idx === 0) tctx.moveTo(toX(px), toY(py));
@@ -543,14 +592,13 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       tctx.stroke();
     }
 
-    // Líneas amarillas en avenidas / blancas en secundarias
     if (!isNight) {
       tctx.save();
       tctx.strokeStyle = '#fbbf24';
       tctx.lineWidth = Math.max(1, 1.5 * scale);
       tctx.setLineDash([8 * scale, 6 * scale]);
       tctx.beginPath();
-      for (const r of roadsList) {
+      for (const r of asphaltRoads) {
         if (r.t !== 'primary' && r.t !== 'trunk') continue;
         r.p.forEach(([px, py], idx) => {
           if (idx === 0) tctx.moveTo(toX(px), toY(py));
@@ -561,7 +609,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       tctx.restore();
     }
 
-    // 8. Vías del ferrocarril
+    // 7. Vías del ferrocarril
     tctx.save();
     tctx.strokeStyle = isNight ? '#475569' : '#8d6e63';
     tctx.lineWidth = Math.max(1.8, 3.2 * scale);
@@ -576,9 +624,9 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     tctx.stroke();
     tctx.restore();
 
-    // 9. Nombres de calles escritos directamente sobre el asfalto
+    // 8. Nombres de calles sobre el asfalto/tierra
     tctx.save();
-    tctx.font = `700 ${lod === 'detail' ? 10.5 : 8.5}px system-ui, -apple-system, sans-serif`;
+    tctx.font = `700 ${lod === 'detail' ? 11 : 8.5}px system-ui, -apple-system, sans-serif`;
     tctx.textAlign = 'center';
     tctx.textBaseline = 'middle';
     for (const lbl of tileLabels) {
@@ -586,7 +634,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       const lx = toX(lbl.x);
       const ly = toY(lbl.y);
       if (lx < -40 || lx > TILE_PX + 40 || ly < -40 || ly > TILE_PX + 40) continue;
-      // Ajustar ángulo al achatamiento isométrico
       const isoAngle = Math.atan2(Math.sin(lbl.a) * ISO_Y, Math.cos(lbl.a));
       tctx.save();
       tctx.translate(lx, ly);
@@ -600,7 +647,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     }
     tctx.restore();
 
-    // 10. Edificios + Árboles ordenados por profundidad Y (painter's algorithm)
+    // 9. Edificios reales (Overture + Públicos OSM) y árboles ordenados por Y
     const drawList: { y: number; fn: () => void }[] = [];
     for (const b of tileBuildings) {
       if (b.x < minWX || b.x > maxWX || b.y < minWY || b.y > maxWY) continue;
@@ -619,19 +666,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     drawList.sort((a, b) => a.y - b.y);
     for (const item of drawList) item.fn();
 
-    // 11. Cableado fino urbano en detalle
-    if (lod === 'detail' && !isNight && tileWires.length > 0) {
-      tctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
-      tctx.lineWidth = 0.7;
-      tctx.beginPath();
-      for (const w of tileWires) {
-        tctx.moveTo(toX(w.x1), toY(w.y1) - 10);
-        tctx.lineTo(toX(w.x2), toY(w.y2) - 10);
-      }
-      tctx.stroke();
-    }
-
-    // LRU eviction
     cache.set(key, tile);
     if (cache.size > MAX_TILES) {
       const oldest = cache.keys().next().value;
@@ -679,21 +713,18 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       const h = rect.height;
       const cam = camRef.current;
       const isNight = heatmap === 'alumbrado';
-      const lod: 'overview' | 'detail' = cam.zoom >= 0.56 ? 'detail' : 'overview';
+      const lod: 'overview' | 'detail' = cam.zoom >= 0.54 ? 'detail' : 'overview';
       const tileScale = lod === 'detail' ? 1.25 : 0.42;
       const worldTileW = TILE_PX / tileScale;
       const screenTileW = worldTileW * cam.zoom;
 
-      // Fondo
       ctx.fillStyle = isNight ? '#111d29' : '#94d577';
       ctx.fillRect(0, 0, w, h);
 
-      // Dibujar tiles visibles
       const minWX = cam.x - w / 2 / cam.zoom;
       const maxWX = cam.x + w / 2 / cam.zoom;
       const minIsoY = cam.y - h / 2 / cam.zoom;
       const maxIsoY = cam.y + h / 2 / cam.zoom;
-
       const tMinX = Math.floor(minWX / worldTileW);
       const tMaxX = Math.floor(maxWX / worldTileW);
       const tMinY = Math.floor(minIsoY / worldTileW);
@@ -708,7 +739,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         }
       }
 
-      // Halos cálidos nocturnos en capa Alumbrado
       if (isNight) {
         for (const b of barrios) {
           const { sx, sy } = toScreen(b.x, b.y, w, h);
@@ -725,7 +755,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         }
       }
 
-      // Autos y colectivos circulando sobre avenidas
+      // Autos y colectivos rotados según la dirección real de cada calle
       for (const car of carsRef.current) {
         car.progress += dt * car.speed * car.dir;
         if (car.progress > 1) car.progress = 0;
@@ -754,40 +784,58 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         ctx.restore();
       }
 
-      // Capas de mapa de calor (excepto alumbrado que es nocturno)
-      if ((heatmap !== 'none' && heatmap !== 'alumbrado') || selectingBarrioFor) {
+      // Capas de mapa de calor
+      if (heatmap !== 'none' && heatmap !== 'alumbrado') {
         for (const b of barrios) {
           const { sx, sy } = toScreen(b.x, b.y, w, h);
           const rad = b.radius * cam.zoom * 0.9;
-          if (heatmap !== 'none' && heatmap !== 'alumbrado') {
-            const hc = heatColor(heatmap, b);
-            ctx.fillStyle = hc.color;
-            ctx.beginPath();
-            ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = hc.color.replace(/0\.\d+\)/, '0.85)');
-            ctx.lineWidth = 2;
-            ctx.stroke();
-            ctx.fillStyle = '#0f172a';
-            ctx.font = 'bold 12px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(`${Math.round(hc.value)}%`, sx, sy + 24);
-          } else if (selectingBarrioFor) {
-            ctx.fillStyle = 'rgba(79,179,255,0.22)';
-            ctx.strokeStyle = '#0284c7';
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.arc(sx, sy, rad * 0.8, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-          }
+          const hc = heatColor(heatmap, b);
+          ctx.fillStyle = hc.color;
+          ctx.beginPath();
+          ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = hc.color.replace(/0\.\d+\)/, '0.85)');
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 12px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${Math.round(hc.value)}%`, sx, sy + 24);
         }
       }
 
-      // Cajas compartidas para evitar cualquier solapamiento entre barrios y píldoras POI
-      const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
+      // Obras en curso (platea beige + cerco naranja + barra de progreso sobre el mapa)
+      for (const wrk of works) {
+        if (wrk.status === 'inaugurada') continue;
+        const { sx, sy } = toScreen(wrk.x, wrk.y, w, h);
+        if (wrk.status === 'en_curso') {
+          ctx.fillStyle = '#d6c19c';
+          ctx.strokeStyle = '#f97316';
+          ctx.lineWidth = 2;
+          ctx.fillRect(sx - 18, sy - 12, 36, 24);
+          ctx.strokeRect(sx - 18, sy - 12, 36, 24);
+          const pct = Math.max(0.05, Math.min(1, (wrk.daysTotal - wrk.daysLeft) / Math.max(1, wrk.daysTotal)));
+          ctx.fillStyle = 'rgba(15,23,42,0.85)';
+          ctx.fillRect(sx - 18, sy + 15, 36, 5);
+          ctx.fillStyle = '#4fb3ff';
+          ctx.fillRect(sx - 18, sy + 15, 36 * pct, 5);
+        } else {
+          ctx.fillStyle = '#22c55e';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.font = '13px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('✂️', sx, sy + 0.5);
+        }
+      }
 
-      // Etiquetas de barrios (prioridad alta)
+      // Etiquetas de barrios + píldoras blancas de EDIFICIOS PÚBLICOS sin solapamientos
+      const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
       for (const b of barrios) {
         const { sx, sy } = toScreen(b.x, b.y, w, h);
         if (sx < -80 || sx > w + 80 || sy < -40 || sy > h + 40) continue;
@@ -798,28 +846,24 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         const bx1 = sx - tw / 2;
         const by1 = sy - 10;
         placedBoxes.push({ x1: bx1 - 4, y1: by1 - 3, x2: bx1 + tw + 4, y2: by1 + 23 });
-
-        ctx.fillStyle = selectingBarrioFor ? 'rgba(79,179,255,0.95)' : 'rgba(27,36,51,0.92)';
-        ctx.strokeStyle = selectingBarrioFor ? '#e0f2fe' : badgeColor;
+        ctx.fillStyle = 'rgba(27,36,51,0.92)';
+        ctx.strokeStyle = badgeColor;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.roundRect(bx1, by1, tw, 20, 10);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = selectingBarrioFor ? '#0f172a' : '#f8fafc';
+        ctx.fillStyle = '#f8fafc';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, sx, sy + 0.5);
       }
 
-      // Etiquetas de POIs tipo píldora blanca con puntito de color (sin pisar barrios ni otras píldoras)
-      if (cam.zoom >= 0.48) {
+      if (cam.zoom >= 0.46) {
         for (const lm of MAP_LANDMARKS) {
-          if (lm.kind === 'comercio' && cam.zoom < 0.72) continue;
-          if (lm.kind === 'escuela' && cam.zoom < 0.65) continue;
+          if (lm.kind === 'escuela' && cam.zoom < 0.62) continue;
           const { sx, sy } = toScreen(lm.x, lm.y, w, h);
           if (sx < -100 || sx > w + 100 || sy < -40 || sy > h + 40) continue;
-
           ctx.font = '700 10.5px system-ui, -apple-system, sans-serif';
           const tw = ctx.measureText(lm.name).width;
           const pw = tw + 22;
@@ -828,10 +872,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
           const by1 = sy - (lm.kind === 'hospital' || lm.kind === 'muni' || lm.kind === 'concejo' ? 48 : 26);
           const bx2 = bx1 + pw;
           const by2 = by1 + ph;
-
-          const overlaps = placedBoxes.some(
-            (r) => !(bx2 < r.x1 || bx1 > r.x2 || by2 < r.y1 || by1 > r.y2)
-          );
+          const overlaps = placedBoxes.some((r) => !(bx2 < r.x1 || bx1 > r.x2 || by2 < r.y1 || by1 > r.y2));
           if (overlaps) continue;
           placedBoxes.push({ x1: bx1 - 4, y1: by1 - 2, x2: bx2 + 4, y2: by2 + 2 });
 
@@ -855,23 +896,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         }
       }
 
-      // Obras en curso / listas
-      for (const wrk of works) {
-        if (wrk.status === 'inaugurada') continue;
-        const { sx, sy } = toScreen(wrk.x, wrk.y, w, h);
-        ctx.fillStyle = wrk.status === 'lista_inaugurar' ? '#22c55e' : '#f59e0b';
-        ctx.beginPath();
-        ctx.arc(sx, sy, 13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.font = '13px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(wrk.emoji, sx, sy + 0.5);
-      }
-
       // Pines interactivos de reclamos y emergencias
       const pulse = (Math.sin(ts / 260) + 1) / 2;
       for (const c of claims) {
@@ -886,7 +910,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
               : c.urgency === 'amarillo'
                 ? '#eab308'
                 : '#2563eb';
-
         if (c.isEmergency || c.urgency === 'critico') {
           ctx.strokeStyle = pinColor;
           ctx.globalAlpha = 0.7 - pulse * 0.45;
@@ -896,7 +919,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
           ctx.stroke();
           ctx.globalAlpha = 1;
         }
-
         ctx.fillStyle = pinColor;
         ctx.beginPath();
         ctx.arc(sx, sy, 15, 0, Math.PI * 2);
@@ -904,7 +926,6 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.4;
         ctx.stroke();
-
         ctx.font = '14px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -919,9 +940,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [barrios, claims, works, heatmap, selectingBarrioFor]);
+  }, [barrios, claims, works, heatmap, pavedBarrioIds, placingWorkLabel]);
 
-  // Multi-touch: paneo con 1 dedo + pinch-to-zoom con 2 dedos
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     targetCamRef.current = null;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -939,21 +959,18 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const prev = pointersRef.current.get(e.pointerId);
-
     if (prev && pointersRef.current.size === 2) {
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       if (lastPinchDistRef.current && dist > 10) {
-        const factor = dist / lastPinchDistRef.current;
-        camRef.current.zoom = Math.max(0.24, Math.min(2.2, camRef.current.zoom * factor));
+        camRef.current.zoom = Math.max(0.24, Math.min(2.2, camRef.current.zoom * (dist / lastPinchDistRef.current)));
         clampCamera();
       }
       lastPinchDistRef.current = dist;
       dragRef.current.moved = true;
       return;
     }
-
     if (prev && pointersRef.current.size === 1) {
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
@@ -966,19 +983,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       return;
     }
-
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const hitClaim = claims.some((c) => {
-      const p = toScreen(c.x, c.y, rect.width, rect.height);
-      return Math.hypot(p.sx - sx, p.sy - sy) < 20;
-    });
-    const hitBarrio = barrios.some((b) => {
-      const p = toScreen(b.x, b.y, rect.width, rect.height);
-      return Math.abs(p.sx - sx) < 66 && Math.abs(p.sy - sy) < 16;
-    });
-    setCursorHint(hitClaim || hitBarrio || selectingBarrioFor ? 'pointer' : 'grab');
+    setCursorHint(placingWorkLabel ? 'pointer' : 'grab');
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -994,15 +999,9 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
 
-    if (selectingBarrioFor) {
-      let best: Barrio | null = null;
-      let bestDist = Infinity;
-      for (const b of barrios) {
-        const p = toScreen(b.x, b.y, rect.width, rect.height);
-        const d = Math.hypot(p.sx - sx, p.sy - sy);
-        if (d < bestDist) { bestDist = d; best = b; }
-      }
-      if (best) onSelectBarrio(best);
+    if (placingWorkLabel && onPlaceWorkAt) {
+      const { wx, wy } = toWorld(sx, sy, rect.width, rect.height);
+      onPlaceWorkAt(wx, wy);
       return;
     }
 
@@ -1025,8 +1024,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     targetCamRef.current = null;
-    const factor = e.deltaY < 0 ? 1.16 : 0.86;
-    camRef.current.zoom *= factor;
+    camRef.current.zoom *= e.deltaY < 0 ? 1.16 : 0.86;
     clampCamera();
   };
 
@@ -1039,7 +1037,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
   };
 
   const recenter = () => {
-    targetCamRef.current = { x: 0, y: 10, zoom: isMobile ? 0.74 : 0.86 };
+    targetCamRef.current = { x: 0, y: 10, zoom: isMobile ? 0.72 : 0.84 };
   };
 
   return (
@@ -1055,45 +1053,31 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         onWheel={handleWheel}
       />
 
-      {selectingBarrioFor && (
-        <div className="absolute top-32 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full bg-[#4fb3ff] text-slate-950 font-semibold text-xs shadow-lg border border-sky-200 pointer-events-none whitespace-nowrap">
-          Tocá un barrio: {selectingBarrioFor}
+      {placingWorkLabel && (
+        <div className="absolute top-[134px] left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full bg-[#4fb3ff] text-slate-950 font-extrabold text-xs shadow-lg border border-sky-200 pointer-events-none whitespace-nowrap">
+          📍 Tocá el mapa donde va: {placingWorkLabel}
         </div>
       )}
 
-      {/* Controles de zoom cómodos para celular */}
+      {/* Leyenda calles de tierra vs asfalto */}
+      {heatmap === 'none' && (
+        <div className="hidden sm:flex absolute bottom-[74px] left-3 z-10 px-2.5 py-1 rounded-full bg-[#1b2433]/88 border border-slate-400/25 text-[10px] text-slate-200 items-center gap-2.5 shadow">
+          <span className="flex items-center gap-1"><span className="w-3 h-1.5 rounded bg-[#4b5563]" /> Asfalto</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-1.5 rounded bg-[#cfa97a]" /> Tierra</span>
+        </div>
+      )}
+
       <div className="absolute bottom-[74px] right-2.5 sm:right-3 z-10 flex flex-col gap-1.5">
-        <button
-          onClick={() => zoomBy(1.28)}
-          className="w-9 h-9 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-400/30 flex items-center justify-center text-white shadow-lg"
-          aria-label="Acercar mapa"
-        >
-          <Plus size={16} />
-        </button>
-        <button
-          onClick={() => zoomBy(0.78)}
-          className="w-9 h-9 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-400/30 flex items-center justify-center text-white shadow-lg"
-          aria-label="Alejar mapa"
-        >
-          <Minus size={16} />
-        </button>
-        <button
-          onClick={recenter}
-          className="w-9 h-9 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-400/30 flex items-center justify-center text-white shadow-lg"
-          aria-label="Centrar en Plaza San Martín"
-        >
-          <Crosshair size={16} />
-        </button>
+        <button onClick={() => zoomBy(1.28)} className="w-9 h-9 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-400/30 flex items-center justify-center text-white shadow-lg" aria-label="Acercar mapa"><Plus size={16} /></button>
+        <button onClick={() => zoomBy(0.78)} className="w-9 h-9 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-400/30 flex items-center justify-center text-white shadow-lg" aria-label="Alejar mapa"><Minus size={16} /></button>
+        <button onClick={recenter} className="w-9 h-9 rounded-full bg-[#1b2433]/92 hover:bg-[#26324a] border border-slate-400/30 flex items-center justify-center text-white shadow-lg" aria-label="Centrar en Plaza San Martín"><Crosshair size={16} /></button>
       </div>
 
-      {/* Leyenda del mapa de calor */}
       {heatmap !== 'none' && (
         <div className="absolute bottom-[74px] left-2.5 sm:left-3 z-10 px-2.5 py-1 rounded-full bg-[#1b2433]/92 border border-slate-400/30 text-[10.5px] text-slate-100 flex items-center gap-1.5 shadow-lg">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-          <span>Pocos</span>
+          <span className="w-2.5 h-2.5 rounded-full bg-red-500" /><span>Pocos</span>
           <span className="w-2.5 h-2.5 rounded-full bg-yellow-400" />
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-          <span>Muchos</span>
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /><span>Muchos</span>
         </div>
       )}
     </div>

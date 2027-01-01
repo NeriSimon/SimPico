@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Claim, Secretary } from '../types/game';
+import { Claim, EnvironmentActor, Secretary } from '../types/game';
 import { formatMoney } from '../engine/format';
 import { getSecretaryManagementScore } from '../engine/simulation';
 import { X, ChevronDown, ChevronUp } from 'lucide-react';
@@ -7,6 +7,7 @@ import { X, ChevronDown, ChevronUp } from 'lucide-react';
 interface ClaimCardModalProps {
   claim: Claim;
   secretary: Secretary;
+  environment: EnvironmentActor[];
   currency: 'ARS' | 'USD';
   usdRate: number;
   onClose: () => void;
@@ -18,6 +19,7 @@ interface ClaimCardModalProps {
 export const ClaimCardModal: React.FC<ClaimCardModalProps> = ({
   claim,
   secretary,
+  environment,
   currency,
   usdRate,
   onClose,
@@ -59,6 +61,16 @@ export const ClaimCardModal: React.FC<ClaimCardModalProps> = ({
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeClass}`}>
                   {badgeText}
                 </span>
+                {claim.isQuarterlyDecision && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-200 border border-purple-400/40">
+                    ⚖️ Decisión del trimestre
+                  </span>
+                )}
+                {claim.isStoryArc && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/40">
+                    📖 Arco narrativo
+                  </span>
+                )}
                 <span className="text-[11px] text-slate-400">📍 {claim.streetHint}</span>
               </div>
               <h3 className="text-base sm:text-lg font-extrabold text-white leading-tight mt-1">
@@ -86,41 +98,77 @@ export const ClaimCardModal: React.FC<ClaimCardModalProps> = ({
             </div>
           )}
 
+          {/* Debate interno "QUÉ TE DICEN" estilo MuniSim */}
+          {claim.debate && claim.debate.length > 0 && (
+            <div className="rounded-xl bg-[#141c28] border border-slate-500/25 p-2.5 space-y-1.5">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                🗣️ Qué te dicen
+              </div>
+              {claim.debate.map((d) => {
+                const actor = environment.find((a) => a.id === d.actorId);
+                return (
+                  <div key={d.actorId} className="text-[11.5px] leading-snug text-slate-200">
+                    <strong className="text-[#4fb3ff]">{actor?.name || d.actorId}:</strong>{' '}
+                    <span className="italic">"{d.quote}"</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* Opciones directas */}
           <div className="space-y-2 pt-1">
-            {claim.options.map((opt) => (
-              <button
-                key={opt.id}
-                onClick={() => onChooseOption(opt.id)}
-                className="w-full text-left p-3 rounded-xl bg-[#26324a] hover:bg-[#31415f] border border-slate-500/25 hover:border-[#4fb3ff]/60 transition"
-              >
-                <div className="font-bold text-white text-sm">{opt.label}</div>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {opt.cost !== 0 && (
+            {claim.options.map((opt) => {
+              const sidedActor = opt.sidedWith ? environment.find((a) => a.id === opt.sidedWith) : null;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => onChooseOption(opt.id)}
+                  className="w-full text-left p-3 rounded-xl bg-[#26324a] hover:bg-[#31415f] border border-slate-500/25 hover:border-[#4fb3ff]/60 transition"
+                >
+                  <div className="font-bold text-white text-sm">{opt.label}</div>
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {opt.cost !== 0 && (
+                      <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${
+                        opt.cost > 0 ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'
+                      }`}>
+                        Caja {opt.cost > 0 ? `−${formatMoney(opt.cost, currency, usdRate)}` : `+${formatMoney(-opt.cost, currency, usdRate)}`}
+                      </span>
+                    )}
+                    {opt.fixedMonthlyCost ? (
+                      <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-red-500/25 text-red-200 border border-red-400/40">
+                        Gasto fijo −{formatMoney(opt.fixedMonthlyCost, currency, usdRate)}/mes
+                      </span>
+                    ) : null}
                     <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${
-                      opt.cost > 0 ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'
+                      opt.approvalDelta >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                     }`}>
-                      Caja {opt.cost > 0 ? `−${formatMoney(opt.cost, currency, usdRate)}` : `+${formatMoney(-opt.cost, currency, usdRate)}`}
+                      Aprob. {opt.approvalDelta >= 0 ? '▲' : '▼'} {opt.approvalDelta >= 0 ? '+' : ''}{opt.approvalDelta.toFixed(1)}
                     </span>
-                  )}
-                  <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${
-                    opt.approvalDelta >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
-                  }`}>
-                    Aprobación {opt.approvalDelta >= 0 ? '▲' : '▼'} {opt.approvalDelta >= 0 ? '+' : ''}{opt.approvalDelta.toFixed(1)}
-                  </span>
-                  {opt.controlDelta ? (
-                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">
-                      Control {opt.controlDelta > 0 ? '+' : ''}{opt.controlDelta}
-                    </span>
-                  ) : null}
-                  {opt.futureBonus && (
-                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
-                      {opt.futureBonus}
-                    </span>
-                  )}
-                </div>
-              </button>
-            ))}
+                    {opt.controlDelta ? (
+                      <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">
+                        Control {opt.controlDelta > 0 ? '+' : ''}{opt.controlDelta}
+                      </span>
+                    ) : null}
+                    {opt.scandalRisk && (
+                      <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-orange-500/25 text-orange-200">
+                        ⚠️ Riesgo de escándalo
+                      </span>
+                    )}
+                    {sidedActor && (
+                      <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/25 text-indigo-200">
+                        🗣️ {sidedActor.name.split(' ')[0]}
+                      </span>
+                    )}
+                    {opt.futureBonus && !opt.fixedMonthlyCost && !opt.scandalRisk && (
+                      <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                        {opt.futureBonus}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
 
             {/* Delegar y Cajonear */}
             <div className="grid grid-cols-2 gap-2 pt-1">
@@ -131,6 +179,7 @@ export const ClaimCardModal: React.FC<ClaimCardModalProps> = ({
                 <div className="text-xs font-bold text-slate-100">👔 Delegar</div>
                 <div className="text-[10.5px] text-slate-400 truncate">
                   {secretary.name} · Gestión {mgmt}
+                  {secretary.openClaims >= 3 ? ' · ⚠️ Cargado' : ''}
                 </div>
               </button>
               <button

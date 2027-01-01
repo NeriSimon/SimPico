@@ -495,7 +495,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       </div>
 
       <div className="text-[10px] text-slate-500 mt-3 text-center">
-        Mapa real © OpenStreetMap contributors (ODbL) · SimPico {APP_VERSION} · Inspirado en MuniSim
+        Mapas © OpenStreetMap contributors · Edificios © Overture Maps (ODbL) · SimPico {APP_VERSION}
       </div>
     </div>
   );

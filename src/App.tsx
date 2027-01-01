@@ -25,7 +25,8 @@ import {
 import { AD_CAMPAIGNS } from './data/catalogs';
 import { deleteSave, fetchOfficialUsdRate, loadAllSaves, saveGame } from './engine/storage';
 import { playSound, setMuted as setAudioMuted } from './engine/audio';
-import { clamp, MONTH_NAMES } from './engine/format';
+import { clamp, formatMoney, MONTH_NAMES } from './engine/format';
+import { PUBLIC_WORKS } from './data/catalogs';
 
 import { IsometricMap } from './components/IsometricMap';
 import { SetupWizard } from './components/SetupWizard';
@@ -78,7 +79,9 @@ export default function App() {
   const [overlay, setOverlay] = useState<OverlayType>(null);
   const [showNewspaper, setShowNewspaper] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
-  const [decreeBanner, setDecreeBanner] = useState<{ title: string; text: string } | null>(null);
+  const [decreeBanner, setDecreeBanner] = useState<{ title: string; text: string; ribbon?: boolean } | null>(null);
+  const [kpiDeltas, setKpiDeltas] = useState<{ approval?: string; cash?: string; control?: string; id: number } | null>(null);
+  const [placingWork, setPlacingWork] = useState<{ defId: string; name: string; barrioId: string; schoolName?: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,15 +94,30 @@ export default function App() {
   };
 
   const commitGame = (next: GameState) => {
+    if (game) {
+      const dAp = Math.round((next.approval - game.approval) * 10) / 10;
+      const dCa = Math.round(next.cash - game.cash);
+      const dCo = Math.round((next.control - game.control) * 10) / 10;
+      if (dAp !== 0 || dCa !== 0 || dCo !== 0) {
+        const id = Date.now();
+        setKpiDeltas({
+          id,
+          approval: dAp !== 0 ? `${dAp > 0 ? '+' : ''}${dAp.toFixed(1).replace('.', ',')}%` : undefined,
+          cash: dCa !== 0 ? formatMoney(dCa, next.currency, usdRate, true) : undefined,
+          control: dCo !== 0 ? `${dCo > 0 ? '+' : ''}${dCo.toFixed(0)}%` : undefined,
+        });
+        window.setTimeout(() => setKpiDeltas((prev) => (prev?.id === id ? null : prev)), 1600);
+      }
+    }
     setGame(next);
     saveGame(next);
     setSaves(loadAllSaves());
   };
 
-  const triggerDecree = (title: string, text: string) => {
-    setDecreeBanner({ title, text });
-    playSound('decreto');
-    window.setTimeout(() => setDecreeBanner(null), 1600);
+  const triggerDecree = (title: string, text: string, ribbon = false) => {
+    setDecreeBanner({ title, text, ribbon });
+    playSound(ribbon ? 'aplausos' : 'decreto');
+    window.setTimeout(() => setDecreeBanner(null), 1700);
   };
 
   const handleToggleMute = () => {
@@ -171,17 +189,32 @@ export default function App() {
     playSound(next.hadEmergencyThisMonth ? 'sirena' : 'newspaper');
   };
 
-  const handleLaunchWork = (defId: string, barrioId: string, schoolName?: string) => {
-    const res = launchPublicWork(game, defId, barrioId, schoolName);
+  const handleLaunchWork = (
+    defId: string,
+    barrioId: string,
+    schoolName?: string,
+    customCoords?: { x: number; y: number }
+  ) => {
+    const res = launchPublicWork(game, defId, barrioId, schoolName, customCoords);
     if (res.error) {
       showToast(`⚠️ ${res.error}`);
+      if (res.blockedByCouncil) setActiveTab('rosca');
       playSound('alert');
       return;
     }
     commitGame(res.next);
-    const b = game.barrios.find((x) => x.id === barrioId);
-    if (b) setFocusTarget({ x: b.x, y: b.y, zoom: 0.75, ts: Date.now() });
-    showToast('🚧 Obra iniciada correctamente.');
+    if (defId === 'led' || defId === 'postes_luz') {
+      setHeatmap('alumbrado');
+      showToast('💡 ¡Modo nocturno activado! Luminarias instaladas en el acto.');
+    } else {
+      showToast('🚧 Obra iniciada correctamente.');
+    }
+    if (customCoords) {
+      setFocusTarget({ x: customCoords.x, y: customCoords.y, zoom: 0.9, ts: Date.now() });
+    } else {
+      const b = game.barrios.find((x) => x.id === barrioId);
+      if (b) setFocusTarget({ x: b.x, y: b.y, zoom: 0.8, ts: Date.now() });
+    }
     playSound('obra');
   };
 
@@ -257,15 +290,23 @@ export default function App() {
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[#94d577]">
-      {/* Mapa isométrico 2.5D real de General Pico */}
+      {/* Mapa isométrico 2.5D real de General Pico (Overture Maps + OSM) */}
       <IsometricMap
         barrios={game.barrios}
         claims={game.claims}
         works={game.works}
+        pavedBarrioIds={game.pavedBarrioIds || []}
         heatmap={heatmap}
         focusTarget={focusTarget}
+        placingWorkLabel={placingWork?.name || null}
         onSelectClaim={handleSelectClaim}
         onSelectBarrio={handleSelectBarrio}
+        onPlaceWorkAt={(wx, wy) => {
+          if (!placingWork) return;
+          const { defId, barrioId, schoolName } = placingWork;
+          setPlacingWork(null);
+          handleLaunchWork(defId, barrioId, schoolName, { x: wx, y: wy });
+        }}
       />
 
       {/* HUD superior */}
@@ -273,6 +314,7 @@ export default function App() {
         state={game}
         usdRate={usdRate}
         muted={muted}
+        kpiDeltas={kpiDeltas}
         onToggleMute={handleToggleMute}
         onOpenMenu={() => setOverlay('menu')}
         onOpenBarrioTour={() => setOverlay('barrio')}
@@ -302,12 +344,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Animación de sello de Decreto Firmado */}
+      {/* Animación de sello de Decreto Firmado / Corte de Cinta */}
       {decreeBanner && (
         <div className="fixed inset-0 z-50 flex items-center justify-center pointer-events-none">
-          <div className="animate-stamp border-4 border-emerald-400 bg-[#1b2433]/92 rounded-2xl px-7 py-4 text-center shadow-2xl">
-            <div className="text-[11px] font-black tracking-[0.25em] text-emerald-300 uppercase">
-              Decreto Municipal · Firmado
+          <div className={`animate-stamp border-4 ${decreeBanner.ribbon ? 'border-amber-400' : 'border-emerald-400'} bg-[#1b2433]/94 rounded-2xl px-7 py-4 text-center shadow-2xl`}>
+            <div className={`text-[11px] font-black tracking-[0.25em] uppercase ${decreeBanner.ribbon ? 'text-amber-300' : 'text-emerald-300'}`}>
+              {decreeBanner.ribbon ? '✂️ ¡Obra Inaugurada!' : 'Decreto Municipal · Firmado'}
             </div>
             <div className="text-xl font-black text-white mt-0.5">{decreeBanner.title}</div>
             <div className="text-xs text-slate-300 mt-1 max-w-xs">{decreeBanner.text}</div>
@@ -330,6 +372,12 @@ export default function App() {
           usdRate={usdRate}
           onClose={() => setActiveTab(null)}
           onLaunchWork={handleLaunchWork}
+          onStartPlaceWork={(defId, barrioId, schoolName) => {
+            const def = PUBLIC_WORKS.find((w) => w.id === defId);
+            if (!def) return;
+            setActiveTab(null);
+            setPlacingWork({ defId, name: def.name, barrioId, schoolName });
+          }}
           onSendProvinceRequest={(defId, barrioId) => {
             const res = sendProvinceRequest(game, defId, barrioId);
             if (res.error) return showToast(`⚠️ ${res.error}`);
@@ -385,9 +433,14 @@ export default function App() {
           usdRate={usdRate}
           onClose={() => setActiveTab(null)}
           onInaugurateWork={(id) => {
+            const w = game.works.find((x) => x.id === id);
             commitGame(inaugurateWork(game, id));
-            showToast('🎉 ¡Obra inaugurada! Suma aprobación en el barrio.');
-            playSound('aplausos');
+            if (w) {
+              setFocusTarget({ x: w.x, y: w.y, zoom: 0.95, ts: Date.now() });
+              triggerDecree(w.name, `Corte de cinta en ${w.barrioName}. ¡Aprobación y control en alza!`, true);
+            } else {
+              showToast('🎉 ¡Obra inaugurada!');
+            }
           }}
           onInaugurateRequest={(id) => {
             commitGame(inaugurateProvinceRequest(game, id));
@@ -556,6 +609,7 @@ export default function App() {
         <ClaimCardModal
           claim={activeClaim}
           secretary={game.cabinet.find((s) => s.area === activeClaim.area) || game.cabinet[0]}
+          environment={game.environment}
           currency={game.currency}
           usdRate={usdRate}
           onClose={() => setActiveClaim(null)}

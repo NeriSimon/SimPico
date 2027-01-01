@@ -17,7 +17,6 @@ const M_PER_LAT = 111320;
 const M_PER_LON = 111320 * Math.cos((CENTER_LAT * Math.PI) / 180);
 
 function toMeters(lat, lon) {
-  // x: Este (+), y: Sur (+)
   const x = (lon - CENTER_LON) * M_PER_LON;
   const y = (CENTER_LAT - lat) * M_PER_LAT;
   return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
@@ -56,14 +55,12 @@ async function queryOverpass(ql) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'User-Agent': 'SimPicoMapBuilder/2.0 (https://github.com/NeriSimon/SimPico)',
+            'User-Agent': 'SimPicoMapBuilder/3.0 (https://github.com/NeriSimon/SimPico)',
             Accept: 'application/json',
           },
           body,
         });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} ${res.statusText}`);
-        }
+        if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
         return await res.json();
       } catch (err) {
         console.warn(`Fallo en ${url} intento ${attempt}:`, err.message);
@@ -75,6 +72,16 @@ async function queryOverpass(ql) {
   throw lastErr;
 }
 
+function classifySurface(tags, roadType, midX, midY) {
+  const surf = (tags.surface || '').toLowerCase();
+  if (['asphalt', 'paved', 'concrete', 'paving_stones', 'sett'].includes(surf)) return 'asphalt';
+  if (['unpaved', 'dirt', 'ground', 'gravel', 'sand', 'earth', 'compacted', 'fine_gravel'].includes(surf)) return 'dirt';
+  if (roadType === 'trunk' || roadType === 'primary' || roadType === 'secondary' || roadType === 'tertiary') {
+    return 'asphalt';
+  }
+  return Math.hypot(midX, midY) < 1700 ? 'asphalt' : 'dirt';
+}
+
 function classifyBuilding(tags, w, d) {
   const b = tags.building || '';
   const am = tags.amenity || '';
@@ -82,7 +89,6 @@ function classifyBuilding(tags, w, d) {
   if (am === 'school' || am === 'university' || am === 'college' || b === 'school' || b === 'university') return 'school';
   if (am === 'townhall' || b === 'civic' || b === 'public') return 'civic';
   if (b === 'industrial' || b === 'warehouse' || Math.max(w, d) >= 38) return 'ind';
-  if (b === 'commercial' || b === 'retail' || tags.shop) return 'com';
   if (b === 'apartments' || Number(tags['building:levels'] || 0) >= 3) return 'tall';
   return 'res';
 }
@@ -98,15 +104,15 @@ async function main() {
 );
 out body geom;`;
 
+  // Solo edificios públicos, salud, educación, clubes, parques y agua (sin comercios)
   const featuresQuery = `[out:json][timeout:60];
 (
   way["leisure"~"park|pitch|recreation_ground|playground|sports_centre|stadium"](${b});
   way["landuse"~"grass|recreation_ground|meadow|industrial"](${b});
   way["natural"="water"](${b});
   relation["natural"="water"](${b});
-  nwr["amenity"~"hospital|clinic|school|university|townhall|police|fire_station|library|theatre|bus_station|fuel|arts_centre"](${b});
+  nwr["amenity"~"hospital|clinic|school|university|townhall|police|fire_station|library|theatre|bus_station|arts_centre"](${b});
   nwr["leisure"~"stadium|sports_centre"](${b});
-  nwr["shop"~"supermarket|mall|department_store"](${b});
 );
 out body geom;`;
 
@@ -125,6 +131,8 @@ out body geom;`;
   const runways = [];
   const seenLabels = new Map();
   const roadLabels = [];
+  let asphaltCount = 0;
+  let dirtCount = 0;
 
   for (const el of roadsData.elements || []) {
     if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
@@ -153,6 +161,11 @@ out body geom;`;
       living_street: 'residential',
     };
     const t = typeMap[hw] || 'residential';
+    const midPt = pts[Math.floor(pts.length / 2)];
+    const s = classifySurface(tags, t, midPt[0], midPt[1]);
+    if (s === 'asphalt') asphaltCount++;
+    else dirtCount++;
+
     const rawName = (tags.name || tags.ref || '').trim();
     const shortName = rawName
       .replace(/^Avenida\s+/i, 'Av. ')
@@ -161,12 +174,12 @@ out body geom;`;
 
     roads.push({
       t,
+      s,
       n: rawName || undefined,
       p: pts,
     });
 
     if (shortName && pts.length >= 2) {
-      // Buscar el segmento más largo para ubicar la etiqueta sobre el asfalto
       let bestLen = 0;
       let bestMid = pts[0];
       let bestAngle = 0;
@@ -181,7 +194,6 @@ out body geom;`;
         }
       }
       if (bestLen < 42) continue;
-      // Normalizar ángulo para que nunca quede de cabeza
       while (bestAngle > Math.PI / 2) bestAngle -= Math.PI;
       while (bestAngle < -Math.PI / 2) bestAngle += Math.PI;
 
@@ -227,12 +239,12 @@ out body geom;`;
       } else if (tags.leisure || tags.landuse) {
         parks.push(poly);
       }
-      if ((tags.amenity || tags.shop || tags.leisure === 'stadium' || tags.leisure === 'sports_centre') && tags.name) {
+      if ((tags.amenity || tags.leisure === 'stadium' || tags.leisure === 'sports_centre') && tags.name) {
         const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
         const cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
         pois.push({
           n: tags.name,
-          k: tags.amenity || tags.shop || tags.leisure,
+          k: tags.amenity || tags.leisure,
           x: Math.round(cx),
           y: Math.round(cy),
         });
@@ -249,18 +261,17 @@ out body geom;`;
           }
         }
       }
-    } else if (el.type === 'node' && tags.name && (tags.amenity || tags.shop)) {
+    } else if (el.type === 'node' && tags.name && tags.amenity) {
       const [x, y] = toMeters(el.lat, el.lon);
       pois.push({
         n: tags.name,
-        k: tags.amenity || tags.shop,
+        k: tags.amenity,
         x: Math.round(x),
         y: Math.round(y),
       });
     }
   }
 
-  // TODOS los edificios reales de OSM sin recortar muestras
   const buildings = [];
   for (const el of buildData.elements || []) {
     if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 3) continue;
@@ -274,7 +285,7 @@ out body geom;`;
     }
     const w = maxX - minX;
     const d = maxY - minY;
-    if (w < 4 || d < 4 || w > 260 || d > 260) continue;
+    if (w < 4 || d < 4 || w > 180 || d > 180) continue;
     const cx = Math.round((minX + maxX) / 2);
     const cy = Math.round((minY + maxY) / 2);
     const tags = el.tags || {};
@@ -291,13 +302,10 @@ out body geom;`;
               ? 13
               : kind === 'tall'
                 ? 28
-                : kind === 'com'
-                  ? 12
-                  : 8 + (Math.abs(cx + cy) % 5);
+                : 8 + (Math.abs(cx + cy) % 5);
     buildings.push([cx, cy, Math.round(w), Math.round(d), Math.round(h), kind]);
   }
 
-  // Deduplicar POIs
   const uniquePois = [];
   for (const poi of pois) {
     const dup = uniquePois.some(
@@ -315,6 +323,8 @@ out body geom;`;
       source: 'OpenStreetMap contributors (ODbL)',
       generatedAt: new Date().toISOString(),
       roadCount: roads.length,
+      asphaltCount,
+      dirtCount,
       railCount: rails.length,
       runwayCount: runways.length,
       parkCount: parks.length,
@@ -324,7 +334,7 @@ out body geom;`;
       poiCount: uniquePois.length,
     },
     roads,
-    roadLabels: roadLabels.slice(0, 420),
+    roadLabels: roadLabels.slice(0, 440),
     rails,
     runways,
     parks,

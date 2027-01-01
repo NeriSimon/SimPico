@@ -327,19 +327,20 @@ export const INITIAL_BARRIOS: Barrio[] = [
   },
 ];
 
-// +35 hitos reales e instituciones de General Pico en sus coordenadas GPS exactas
+// Únicamente edificios públicos, instituciones, salud, educación, plazas, clubes y polos públicos (sin comercios)
 export const MAP_LANDMARKS: MapLandmark[] = [
   // Núcleo cívico e institucional
-  { id: 'plaza', name: 'Plaza General San Martín', kind: 'plaza', x: 0, y: 0, color: '#22c55e', subtitle: 'Corazón cívico' },
+  { id: 'plaza', name: 'Plaza General San Martín', kind: 'plaza', x: 0, y: 0, color: '#16a34a', subtitle: 'Corazón cívico' },
   { id: 'muni', name: 'Municipalidad de General Pico', kind: 'muni', x: -35, y: 33, color: '#2563eb', subtitle: 'Palacio Municipal' },
   { id: 'concejo', name: 'Concejo Deliberante', kind: 'concejo', x: -115, y: 90, color: '#3b82f6', subtitle: '12 concejales' },
   { id: 'medano', name: 'MEDANO', kind: 'cultura', x: 210, y: -15, color: '#9333ea', subtitle: 'Centro Cultural' },
   { id: 'corpico', name: 'Corpico Central', kind: 'coop', x: -245, y: -95, color: '#0284c7', subtitle: 'Cooperativa de Servicios' },
-  { id: 'bomberos', name: 'Bomberos Voluntarios', kind: 'policia', x: -415, y: 1125, color: '#ef4444', subtitle: 'Cuartel Central' },
+  { id: 'policia', name: 'Unidad Regional II', kind: 'policia', x: -140, y: -220, color: '#1d4ed8', subtitle: 'Policía de La Pampa' },
+  { id: 'bomberos', name: 'Bomberos Voluntarios', kind: 'policia', x: -415, y: 1125, color: '#dc2626', subtitle: 'Cuartel Central' },
   { id: 'terminal', name: 'Terminal de Ómnibus', kind: 'estacion', x: 1410, y: 1242, color: '#d97706', subtitle: 'Transporte' },
-  { id: 'tren', name: 'Estación de Trenes', kind: 'estacion', x: 643, y: 168, color: '#f59e0b', subtitle: 'Ferrocarril' },
+  { id: 'tren', name: 'Estación de Trenes', kind: 'estacion', x: 643, y: 168, color: '#b45309', subtitle: 'Ferrocarril' },
 
-  // Salud (Hospital cabecera + 8 CAPS reales de OSM)
+  // Salud pública (Hospital cabecera + 8 CAPS reales)
   { id: 'hospital', name: 'Hospital Gobernador Centeno', kind: 'hospital', x: -758, y: 1534, color: '#ef4444', subtitle: 'Cabecera Norte' },
   { id: 'caps-abudara', name: 'CAPS Dr. Salvador Abudara', kind: 'hospital', x: -171, y: 1216, color: '#f43f5e' },
   { id: 'caps-brown', name: 'CAPS Guillermo Brown', kind: 'hospital', x: -1455, y: 1326, color: '#f43f5e' },
@@ -350,40 +351,35 @@ export const MAP_LANDMARKS: MapLandmark[] = [
   { id: 'caps-knobel', name: 'CAPS Dr. Mauricio Knobel', kind: 'hospital', x: -162, y: 1686, color: '#f43f5e' },
   { id: 'caps-energia', name: 'CAPS Energía y Progreso', kind: 'hospital', x: 1398, y: 494, color: '#f43f5e' },
 
-  // Educación superior y escuelas reales
+  // Educación pública y UNLPam
   { id: 'ing', name: 'Facultad de Ingeniería (UNLPam)', kind: 'escuela', x: -1155, y: 981, color: '#0284c7' },
   { id: 'vet', name: 'Facultad de Veterinarias (UNLPam)', kind: 'escuela', x: -1745, y: 1197, color: '#0284c7' },
   { id: 'esc-normal', name: 'Escuela Normal Mixta', kind: 'escuela', x: -36, y: -810, color: '#d97706' },
   { id: 'epet2', name: 'EPET N° 2', kind: 'escuela', x: 648, y: -811, color: '#d97706' },
   { id: 'epet3', name: 'EPET N° 3', kind: 'escuela', x: 378, y: -1252, color: '#d97706' },
-  { id: 'esc26', name: 'Escuela N° 26', kind: 'escuela', x: 266, y: -488, color: '#eab308' },
-  { id: 'esc57', name: 'Escuela N° 57', kind: 'escuela', x: -301, y: 136, color: '#eab308' },
-  { id: 'esc64', name: 'Escuela N° 64', kind: 'escuela', x: -1738, y: 1492, color: '#eab308' },
-  { id: 'esc84', name: 'Escuela N° 84', kind: 'escuela', x: -1482, y: 951, color: '#eab308' },
-  { id: 'lujan', name: 'Colegio Ntra. Sra. del Luján', kind: 'escuela', x: 692, y: 859, color: '#eab308' },
+  { id: 'esc26', name: 'Escuela N° 26', kind: 'escuela', x: 266, y: -488, color: '#ca8a04' },
+  { id: 'esc57', name: 'Escuela N° 57', kind: 'escuela', x: -301, y: 136, color: '#ca8a04' },
+  { id: 'esc64', name: 'Escuela N° 64', kind: 'escuela', x: -1738, y: 1492, color: '#ca8a04' },
+  { id: 'esc84', name: 'Escuela N° 84', kind: 'escuela', x: -1482, y: 951, color: '#ca8a04' },
+  { id: 'lujan', name: 'Colegio Ntra. Sra. del Luján', kind: 'escuela', x: 692, y: 859, color: '#ca8a04' },
 
-  // Clubes emblemáticos
-  { id: 'ferro', name: 'Coloso de Ferro', kind: 'club', x: -608, y: 1037, color: '#16a34a', subtitle: 'Ferro Carril Oeste' },
-  { id: 'picofc', name: 'Pico Football Club', kind: 'club', x: -314, y: -242, color: '#15803d', subtitle: 'Club' },
+  // Plazas barriales públicas
+  { id: 'plaza-pico', name: 'Plaza Gral. Eduardo Pico', kind: 'plaza', x: -725, y: 815, color: '#16a34a' },
+  { id: 'plaza-eva', name: 'Plaza Eva Perón', kind: 'plaza', x: 1190, y: 560, color: '#16a34a' },
+  { id: 'plaza-rucci', name: 'Plaza del Rucci', kind: 'plaza', x: -1740, y: -128, color: '#16a34a' },
+  { id: 'plaza-zangara', name: 'Plaza Joaquín Zangara', kind: 'plaza', x: 2435, y: 6, color: '#16a34a' },
+  { id: 'plaza-mujeres', name: 'Plaza Mujeres Argentinas', kind: 'plaza', x: 1070, y: -985, color: '#16a34a' },
+
+  // Clubes deportivos
+  { id: 'ferro', name: 'Coloso de Ferro', kind: 'club', x: -608, y: 1037, color: '#15803d', subtitle: 'Ferro Carril Oeste' },
+  { id: 'picofc', name: 'Pico Football Club', kind: 'club', x: -314, y: -242, color: '#16a34a', subtitle: 'Club' },
   { id: 'indep', name: 'Sportivo Independiente', kind: 'club', x: -559, y: -372, color: '#dc2626', subtitle: 'Club' },
 
-  // Productivo, agua y aeropuerto
+  // Infraestructura pública, agua y aeropuerto
   { id: 'laguna', name: 'Parque Delfín Pérez', kind: 'laguna', x: 5279, y: 2623, color: '#0284c7', subtitle: 'Laguna y Recreación' },
   { id: 'parque-ind', name: 'Parque Industrial', kind: 'industria', x: -1425, y: 2384, color: '#ea580c', subtitle: 'Polo Productivo' },
   { id: 'zona-franca', name: 'Zona Franca La Pampa', kind: 'industria', x: -1708, y: 2222, color: '#d97706', subtitle: 'Logística' },
   { id: 'aero', name: 'Aeropuerto Gral. Pico', kind: 'aero', x: -160, y: 4160, color: '#475569', subtitle: 'Cargas y vuelos' },
-
-  // Comercios parodia en sus esquinas reales
-  { id: 'com-anon1', name: 'La Sinónima Centro', kind: 'comercio', x: 96, y: -386, color: '#e11d48' },
-  { id: 'com-anon2', name: 'La Sinónima Talleres', kind: 'comercio', x: -756, y: 709, color: '#e11d48' },
-  { id: 'com-chango', name: 'ChangoMenos', kind: 'comercio', x: -2280, y: 336, color: '#7c3aed' },
-  { id: 'com-ypf', name: 'YPF Centro', kind: 'comercio', x: 178, y: -119, color: '#0284c7' },
-  { id: 'com-shell', name: 'Chell 9 y 24', kind: 'comercio', x: 699, y: 32, color: '#d97706' },
-  { id: 'com-mcd', name: "McDaniel's", kind: 'comercio', x: 145, y: 120, color: '#dc2626' },
-  { id: 'com-bp', name: 'Banco Pampa', kind: 'comercio', x: -125, y: -135, color: '#1d4ed8' },
-  { id: 'com-bona', name: 'Bonafire', kind: 'comercio', x: 92, y: -175, color: '#b45309' },
-  { id: 'com-frav', name: 'Frávida', kind: 'comercio', x: 310, y: 20, color: '#0369a1' },
-  { id: 'com-asado', name: 'Parrilla El Asado Récord', kind: 'comercio', x: 920, y: 1620, color: '#b91c1c', subtitle: 'Récord Guinness' },
 ];
 
 export const SEARCHABLE_PLACES = [

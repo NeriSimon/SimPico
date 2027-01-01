@@ -34,6 +34,7 @@ import {
   buildRadioInterview,
   CLAIM_TEMPLATES,
   EMERGENCY_TEMPLATES,
+  POSITIVE_EVENTS,
 } from '../data/claimsAndEvents';
 import { clamp, formatDateShort, MONTH_NAMES } from './format';
 
@@ -151,12 +152,21 @@ export function getSecretaryManagementScore(sec: Secretary): number {
 export function generateMonthClaims(
   barrios: Barrio[],
   count: number,
-  existingTemplates: string[] = []
+  existingTemplates: string[] = [],
+  monthIndex = 0
 ): Claim[] {
-  const pool = [...CLAIM_TEMPLATES].sort(() => Math.random() - 0.5);
+  const isWinter = monthIndex >= 4 && monthIndex <= 7; // may-ago
+  const isSummer = monthIndex === 11 || monthIndex <= 2; // dic-mar
+  const eligible = CLAIM_TEMPLATES.filter((t) => {
+    if (t.followUpOnly || t.isQuarterlyDecision) return false;
+    if (t.season === 'invierno' && !isWinter) return false;
+    if (t.season === 'verano' && !isSummer) return false;
+    return true;
+  });
+  const pool = [...eligible].sort(() => Math.random() - 0.5);
   const picked = pool.filter((t) => !existingTemplates.includes(t.id)).slice(0, count);
   while (picked.length < count) {
-    picked.push(randomFrom(CLAIM_TEMPLATES));
+    picked.push(randomFrom(eligible));
   }
   return picked.map((tpl) => {
     const barrio = randomFrom(barrios);
@@ -171,6 +181,9 @@ export function generateMonthClaims(
       area: tpl.area,
       urgency: 'reciente',
       isEmergency: false,
+      isQuarterlyDecision: tpl.isQuarterlyDecision,
+      isStoryArc: tpl.isStoryArc,
+      debate: tpl.debate,
       daysOpen: 0,
       x: Math.round(barrio.x + jitterX),
       y: Math.round(barrio.y + jitterY),
@@ -347,7 +360,11 @@ export function createNewGame(params: {
     coparticipacionMonthly: 2540,
     transferenciasMonthly: 420,
     extraOrdinanceRevenue: 0,
+    fixedMonthlyExpense: 0,
     approvedOrdinanceIds: [],
+    pavedBarrioIds: [],
+    scheduledEvents: [],
+    seenTips: [],
     secretariatBudgets: {
       obras: 1060,
       hacienda: 640,
@@ -649,6 +666,45 @@ export function resolveClaimOption(
     next.brokenCleanPromise = true;
   }
 
+  // Gasto fijo mensual permanente
+  if (option.fixedMonthlyCost) {
+    next.fixedMonthlyExpense = (next.fixedMonthlyExpense || 0) + option.fixedMonthlyCost;
+  }
+
+  // Consecuencias diferidas (coimas / arcos narrativos)
+  if (option.scheduleFollowUp) {
+    next.scheduledEvents = [
+      ...(next.scheduledEvents || []),
+      {
+        triggerMonth: next.totalMonthsElapsed + option.scheduleFollowUp.delayMonths,
+        templateId: option.scheduleFollowUp.templateId,
+        barrioId: claim.barrioId,
+        note: option.scheduleFollowUp.note,
+      },
+    ];
+  }
+
+  // Reacción de Tu entorno según a quién escuchaste en el debate
+  if (option.sidedWith) {
+    next.environment = updateActorRelation(
+      next.environment,
+      option.sidedWith,
+      14,
+      `Seguiste su consejo en "${claim.title}".`
+    );
+    if (claim.debate) {
+      const other = claim.debate.find((d) => d.actorId !== option.sidedWith);
+      if (other) {
+        next.environment = updateActorRelation(
+          next.environment,
+          other.actorId,
+          -10,
+          `No seguiste su consejo en "${claim.title}".`
+        );
+      }
+    }
+  }
+
   next = advanceDaysInMonth(next, 3);
   next = refreshOpenClaimsCounts(next);
   return { next, outcome: option.outcomeText, sound: option.sound };
@@ -741,14 +797,26 @@ export function launchPublicWork(
   state: GameState,
   defId: string,
   barrioId: string,
-  schoolName?: string
-): { next: GameState; error?: string } {
+  schoolName?: string,
+  customCoords?: { x: number; y: number }
+): { next: GameState; error?: string; blockedByCouncil?: boolean } {
   const def = PUBLIC_WORKS.find((w) => w.id === defId);
   const barrio = state.barrios.find((b) => b.id === barrioId);
   if (!def || !barrio) return { next: state, error: 'Obra o barrio inválido' };
 
   if (def.availableAfterMonth && state.totalMonthsElapsed < def.availableAfterMonth) {
     return { next: state, error: `Disponible a partir del mes ${def.availableAfterMonth + 1}.` };
+  }
+  // Traba del Concejo Deliberante para obras grandes sin mayoría (7/12)
+  if (def.cost >= 160) {
+    const votes = calcCouncilVotes(state, 0);
+    if (votes.yes < CITY_INFO.councilMajority) {
+      return {
+        next: state,
+        blockedByCouncil: true,
+        error: `Sin mayoría en el Concejo (${votes.yes}/12, necesitás ${CITY_INFO.councilMajority}) no podés licitar obras grandes. Negociá votos en La Rosca.`,
+      };
+    }
   }
   if (!def.isFlagship && !def.instant) {
     const activeNormal = state.works.filter((w) => w.status === 'en_curso' && !w.isFlagship).length;
@@ -802,8 +870,8 @@ export function launchPublicWork(
     barrioId: barrio.id,
     barrioName: barrio.name,
     schoolName,
-    x: barrio.x + (Math.random() - 0.5) * 280,
-    y: barrio.y + (Math.random() - 0.5) * 280,
+    x: customCoords ? Math.round(customCoords.x) : barrio.x + (Math.random() - 0.5) * 280,
+    y: customCoords ? Math.round(customCoords.y) : barrio.y + (Math.random() - 0.5) * 280,
     daysTotal: def.days,
     daysLeft: def.days,
     maintenanceMonthly: def.maintenanceMonthly,
@@ -842,6 +910,9 @@ export function inaugurateWork(state: GameState, workId: string): GameState {
   }
   if (def.id === 'parque_industrial_amp') {
     next.extraOrdinanceRevenue += 95;
+  }
+  if (def.id === 'asfalto' || def.id === 'repavimentacion') {
+    next.pavedBarrioIds = Array.from(new Set([...(next.pavedBarrioIds || []), work.barrioId]));
   }
   if (work.promiseTag === 'insignia') next.promisesCompletedOnce['obra_insignia'] = true;
   if (work.promiseTag === 'salita') next.promisesCompletedOnce['salita_nueva'] = true;
@@ -955,9 +1026,10 @@ export function calcBudgetProjection(state: GameState) {
     .filter((w) => w.status === 'inaugurada')
     .reduce((s, w) => s + w.maintenanceMonthly, 0);
   const debtQuota = state.debtMonthsLeft > 0 ? state.debtQuotaMonthly : 0;
-  const expenses = Math.round(salaries + maintenance + debtQuota);
+  const fixedExtra = Math.round(state.fixedMonthlyExpense || 0);
+  const expenses = Math.round(salaries + maintenance + debtQuota + fixedExtra);
   const net = revenues - expenses;
-  return { tsg, copart, transf, extra, revenues, salaries, maintenance, debtQuota, expenses, net };
+  return { tsg, copart, transf, extra, revenues, salaries, maintenance, debtQuota, fixedExtra, expenses, net };
 }
 
 function checkAchievements(state: GameState): GameState {
@@ -1141,14 +1213,104 @@ export function closeMonth(state: GameState): GameState {
   // Logros
   next = checkAchievements(next);
 
-  // Generar reclamos nuevos para el nuevo mes
+  // Cobrabilidad dinámica según aprobación popular (55% a 78%)
+  next.collectionRate = clamp(0.55 + (next.approval / 100) * 0.24, 0.52, 0.8);
+
+  // Riesgo de sobreprecio si algún secretario tiene honestidad < 44
+  const shadySec = next.cabinet.find((s) => s.traits.honestidad < 44);
+  if (shadySec && Math.random() < 0.28) {
+    const leak = Math.round(18 + Math.random() * 24);
+    next.cash -= leak;
+    next.ledger = addLedger(next, 'secretario', `Sobreprecio detectado (${shadySec.area})`, -leak, shadySec.name);
+    notes.push(`⚠️ Sobreprecio de $${leak} M detectado en el área de ${shadySec.name}.`);
+    if (!(next.scheduledEvents || []).some((e) => e.templateId === 'denuncia_sobreprecios')) {
+      next.scheduledEvents = [
+        ...(next.scheduledEvents || []),
+        { triggerMonth: next.totalMonthsElapsed + 1, templateId: 'denuncia_sobreprecios', barrioId: 'centro' },
+      ];
+    }
+  }
+
+  // Evento positivo sorpresivo ocasional
+  if (Math.random() < 0.22) {
+    const pos = randomFrom(POSITIVE_EVENTS);
+    next.cash += pos.cashGain;
+    next.approval = clamp(next.approval + pos.approvalGain, 5, 98);
+    next.ledger = addLedger(next, 'ingreso', pos.title, pos.cashGain);
+    notes.push(`${pos.title}: +$${pos.cashGain} M, +${pos.approvalGain}% aprob.`);
+  }
+
+  // Generar reclamos nuevos para el nuevo mes (respetando estación del año)
   const newClaimsCount = 3 + Math.floor(Math.random() * 3);
   const newClaims = generateMonthClaims(
     next.barrios,
     newClaimsCount,
-    next.claims.map((c) => c.templateId)
+    next.claims.map((c) => c.templateId),
+    next.monthIndex
   );
-  next.claims = [...next.claims, ...newClaims].slice(0, 12);
+
+  // Disparar eventos diferidos programados (coimas, escalamientos, denuncias)
+  const dueEvents = (next.scheduledEvents || []).filter((e) => e.triggerMonth <= next.totalMonthsElapsed);
+  next.scheduledEvents = (next.scheduledEvents || []).filter((e) => e.triggerMonth > next.totalMonthsElapsed);
+  const forcedClaims: Claim[] = [];
+  for (const ev of dueEvents) {
+    const tpl = CLAIM_TEMPLATES.find((t) => t.id === ev.templateId);
+    const b = next.barrios.find((x) => x.id === ev.barrioId) || next.barrios[0];
+    if (!tpl) continue;
+    forcedClaims.push({
+      id: uid('arc'),
+      templateId: tpl.id,
+      title: tpl.title,
+      barrioId: b.id,
+      barrioName: b.name,
+      area: tpl.area,
+      urgency: 'critico',
+      isStoryArc: tpl.isStoryArc,
+      debate: tpl.debate,
+      daysOpen: 0,
+      x: b.x + (Math.random() - 0.5) * 180,
+      y: b.y + (Math.random() - 0.5) * 180,
+      summary: tpl.summary,
+      detail: tpl.detail,
+      streetHint: `${tpl.streetHint} · ${b.name}`,
+      icon: tpl.icon,
+      options: tpl.buildOptions(b.name),
+    });
+    notes.push(`⚠️ Escaló: ${tpl.title} (${b.name}).`);
+    if (tpl.id === 'escandalo_coima' || tpl.id === 'denuncia_sobreprecios') {
+      const ref = next.referentes.find((r) => r.barrioId === b.id) || next.referentes[0];
+      const host = next.environment.find((e) => e.id === 'periodista')?.name || 'Rubén Luna';
+      next.pendingRadio = buildRadioInterview(next.totalMonthsElapsed, tpl.title, b.name, ref.name, host);
+    }
+  }
+
+  // Decisión del Trimestre (cada 3 meses)
+  if (next.totalMonthsElapsed > 0 && next.totalMonthsElapsed % 3 === 0) {
+    const qTpl = CLAIM_TEMPLATES.find((t) => t.isQuarterlyDecision);
+    if (qTpl) {
+      forcedClaims.push({
+        id: uid('qdec'),
+        templateId: qTpl.id,
+        title: qTpl.title,
+        barrioId: 'centro',
+        barrioName: 'Centro',
+        area: qTpl.area,
+        urgency: 'amarillo',
+        isQuarterlyDecision: true,
+        debate: qTpl.debate,
+        daysOpen: 0,
+        x: 10,
+        y: 120,
+        summary: qTpl.summary,
+        detail: qTpl.detail,
+        streetHint: 'Palacio Municipal',
+        icon: qTpl.icon,
+        options: qTpl.buildOptions('General Pico'),
+      });
+    }
+  }
+
+  next.claims = [...forcedClaims, ...next.claims, ...newClaims].slice(0, 12);
 
   // Posible emergencia + entrevista de radio FM Pico 99.3
   let emergencyTitle = '';

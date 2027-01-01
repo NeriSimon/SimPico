@@ -123,10 +123,14 @@ export interface ClaimOption {
   id: string;
   label: string;
   cost: number; // millones ARS (positivo = gasto, negativo = ingreso)
+  fixedMonthlyCost?: number; // gasto fijo mensual permanente que agrega
   approvalDelta: number;
   controlDelta?: number;
   barrioApprovalDelta?: number;
   futureBonus?: string;
+  sidedWith?: EnvironmentActor['id'];
+  scandalRisk?: boolean;
+  scheduleFollowUp?: { templateId: string; delayMonths: number; note?: string };
   metricEffects?: {
     goodRoadPct?: number;
     brokenRoadPct?: number;
@@ -157,6 +161,8 @@ export interface Claim {
   area: CabinetArea;
   urgency: ClaimUrgency;
   isEmergency?: boolean;
+  isQuarterlyDecision?: boolean;
+  isStoryArc?: boolean;
   daysOpen: number;
   x: number;
   y: number;
@@ -164,6 +170,7 @@ export interface Claim {
   detail: string;
   streetHint: string;
   icon: string;
+  debate?: { actorId: EnvironmentActor['id']; quote: string }[];
   options: ClaimOption[];
   resolved?: boolean;
   snoozed?: boolean;
@@ -525,7 +532,11 @@ export interface GameState {
   coparticipacionMonthly: number;
   transferenciasMonthly: number;
   extraOrdinanceRevenue: number;
+  fixedMonthlyExpense: number;
   approvedOrdinanceIds: string[];
+  pavedBarrioIds: string[];
+  scheduledEvents: { triggerMonth: number; templateId: string; barrioId: string; note?: string }[];
+  seenTips: string[];
   secretariatBudgets: Record<CabinetArea, number>;
   debtBalance: number;
   debtQuotaMonthly: number;

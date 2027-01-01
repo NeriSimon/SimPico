@@ -17,6 +17,7 @@ interface ActionsPanelProps {
   usdRate: number;
   onClose: () => void;
   onLaunchWork: (defId: string, barrioId: string, schoolName?: string) => void;
+  onStartPlaceWork: (defId: string, barrioId: string, schoolName?: string) => void;
   onSendProvinceRequest: (defId: string, barrioId: string) => void;
   onLaunchInspection: (defId: string, barrioId: string) => void;
   onHoldRally: (barrioId: string) => void;
@@ -29,6 +30,7 @@ export const ActionsPanel: React.FC<ActionsPanelProps> = ({
   usdRate,
   onClose,
   onLaunchWork,
+  onStartPlaceWork,
   onSendProvinceRequest,
   onLaunchInspection,
   onHoldRally,
@@ -151,13 +153,23 @@ export const ActionsPanel: React.FC<ActionsPanelProps> = ({
                             </select>
                           )}
                         </div>
-                        <button
-                          disabled={locked}
-                          onClick={() => onLaunchWork(w.id, selectedBarrioId, w.schoolPicker ? selectedSchool : undefined)}
-                          className="shrink-0 px-3 py-2 rounded-xl bg-[#4fb3ff] hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-extrabold text-xs text-center"
-                        >
-                          {locked ? `Mes ${(w.availableAfterMonth || 6) + 1}` : formatMoney(w.cost, state.currency, usdRate)}
-                        </button>
+                        <div className="shrink-0 flex flex-col gap-1">
+                          <button
+                            disabled={locked}
+                            onClick={() => onLaunchWork(w.id, selectedBarrioId, w.schoolPicker ? selectedSchool : undefined)}
+                            className="px-3 py-2 rounded-xl bg-[#4fb3ff] hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-extrabold text-xs text-center"
+                          >
+                            {locked ? `Mes ${(w.availableAfterMonth || 6) + 1}` : formatMoney(w.cost, state.currency, usdRate)}
+                          </button>
+                          {!locked && !w.instant && !w.schoolPicker && (
+                            <button
+                              onClick={() => onStartPlaceWork(w.id, selectedBarrioId)}
+                              className="px-2 py-1 rounded-lg bg-[#1b2433] hover:bg-slate-800 border border-slate-500/30 text-[10px] font-bold text-sky-300"
+                            >
+                              📍 Ubicar en mapa
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );

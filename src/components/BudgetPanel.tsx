@@ -124,6 +124,9 @@ export const BudgetPanel: React.FC<BudgetPanelProps> = ({
               {proj.extra > 0 && (
                 <div className="flex justify-between"><span>Nuevos ingresos por ordenanzas</span><strong className="text-emerald-300">{formatMoney(proj.extra, state.currency, usdRate)}</strong></div>
               )}
+              {proj.fixedExtra > 0 && (
+                <div className="flex justify-between"><span>Gastos fijos por decisiones</span><strong className="text-rose-300">−{formatMoney(proj.fixedExtra, state.currency, usdRate)}</strong></div>
+              )}
 
               {/* Control de tasa */}
               <div className="pt-2 mt-2 border-t border-slate-500/20 flex items-center justify-between gap-2 flex-wrap">
