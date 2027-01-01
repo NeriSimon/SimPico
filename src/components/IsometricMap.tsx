@@ -56,6 +56,26 @@ function heatColor(layer: HeatmapLayerId, b: Barrio): { color: string; value: nu
   return { color: `rgba(239, 68, 68, ${0.28 + (50 - v) / 150})`, value: v };
 }
 
+function drawPoly(
+  ctx: CanvasRenderingContext2D,
+  pts: [number, number][],
+  fill: string,
+  stroke?: string,
+  lineWidth = 0.7
+) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
 function drawBuilding(
   ctx: CanvasRenderingContext2D,
   b: CityBuilding,
@@ -65,136 +85,318 @@ function drawBuilding(
   isNight: boolean,
   detailed: boolean
 ) {
-  const sx = toX(b.x);
-  const sy = toY(b.y);
-  const sw = Math.max(3.5, b.w * scale);
-  const sd = Math.max(3, b.d * scale * ISO_Y);
-  const sh = Math.max(2.5, b.h * scale * 0.65);
-  const left = sx - sw / 2;
-  const top = sy - sd / 2;
+  const cosA = Math.cos(b.angle);
+  const sinA = Math.sin(b.angle);
+  const hw = b.w * 0.5;
+  const hd = b.d * 0.5;
+  const sh = Math.max(2.5, b.h * scale * 0.62);
 
-  // Sombra proyectada suave
+  // Transforma punto local (u, v) del edificio a coordenadas de tile (con elevación opcional z)
+  const pt = (u: number, v: number, z = 0): [number, number] => {
+    const wx = b.x + u * cosA - v * sinA;
+    const wy = b.y + u * sinA + v * cosA;
+    return [toX(wx), toY(wy) - z];
+  };
+
+  // Base de las 4 esquinas reales rotadas
+  const b0 = pt(-hw, -hd);
+  const b1 = pt(hw, -hd);
+  const b2 = pt(hw, hd);
+  const b3 = pt(-hw, hd);
+
+  // Playa de maniobras de hormigón bajo galpones industriales / patio bajo escuelas y hospitales
+  if (detailed && !isNight && b.hasYardPatio) {
+    const yp = b.style === 'warehouse' ? 7 : 3.5;
+    const p0 = pt(-hw - yp, -hd - yp);
+    const p1 = pt(hw + yp, -hd - yp);
+    const p2 = pt(hw + yp, hd + yp);
+    const p3 = pt(-hw - yp, hd + yp);
+    drawPoly(
+      ctx,
+      [p0, p1, p2, p3],
+      b.style === 'warehouse' ? 'rgba(216, 211, 200, 0.9)' : 'rgba(232, 228, 218, 0.75)',
+      b.style === 'warehouse' ? 'rgba(100, 116, 139, 0.35)' : 'rgba(100, 116, 139, 0.18)',
+      0.8
+    );
+  }
+
+  // Sombra proyectada alineada al polígono real
   if (!isNight) {
-    ctx.fillStyle = 'rgba(28, 48, 32, 0.2)';
-    ctx.fillRect(left + Math.max(1.5, sw * 0.12), top + Math.max(1.2, sd * 0.14), sw, sd);
+    const sOffX = Math.max(2, b.h * scale * 0.25);
+    const sOffY = Math.max(1.5, b.h * scale * 0.2);
+    drawPoly(
+      ctx,
+      [
+        [b0[0] + sOffX, b0[1] + sOffY],
+        [b1[0] + sOffX, b1[1] + sOffY],
+        [b2[0] + sOffX, b2[1] + sOffY],
+        [b3[0] + sOffX, b3[1] + sOffY],
+      ],
+      'rgba(24, 44, 28, 0.22)'
+    );
   }
 
-  // Piletita celeste en patios traseros
+  // Piletita celeste rotada en el patio trasero de algunas casas
   if (detailed && b.hasPool && !isNight) {
-    const pw = Math.max(4, sw * 0.34);
-    const pd = Math.max(3, sd * 0.32);
-    ctx.fillStyle = '#e5e7eb';
-    ctx.fillRect(left + sw + 1, top + sd * 0.45 - 1, pw + 2, pd + 2);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(left + sw + 2, top + sd * 0.45, pw, pd);
+    const pw = Math.min(7, b.w * 0.35);
+    const pd = Math.min(4.5, b.d * 0.32);
+    const pu = hw + 3.5;
+    drawPoly(
+      ctx,
+      [pt(pu, -pd), pt(pu + pw, -pd), pt(pu + pw, pd), pt(pu, pd)],
+      '#38bdf8',
+      '#e5e7eb',
+      1.2
+    );
   }
 
-  const wall = isNight ? '#1e293b' : b.wallColor;
-  const side = isNight ? '#131b29' : b.sideColor;
-  const roof = isNight ? '#2a374b' : b.roofColor;
+  // 4 esquinas del techo (extruidas hacia arriba sh)
+  const t0 = pt(-hw, -hd, sh);
+  const t1 = pt(hw, -hd, sh);
+  const t2 = pt(hw, hd, sh);
+  const t3 = pt(-hw, hd, sh);
 
-  // Fachadas 2.5D cálidas
-  const wallLeftW = sw * 0.74;
-  ctx.fillStyle = wall;
-  ctx.fillRect(left, top - sh, wallLeftW, sd + sh);
-  ctx.fillStyle = side;
-  ctx.fillRect(left + wallLeftW, top - sh, sw - wallLeftW, sd + sh);
+  const wallLight = isNight ? '#1e293b' : b.wallColor;
+  const wallDark = isNight ? '#131b29' : b.sideColor;
+  const outline = isNight ? 'rgba(15,23,42,0.75)' : 'rgba(55,65,81,0.28)';
+  const baseArr = [b0, b1, b2, b3];
+  const topArr = [t0, t1, t2, t3];
 
-  ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.75)' : 'rgba(55,65,81,0.24)';
-  ctx.lineWidth = Math.max(0.45, scale * 0.55);
-  ctx.strokeRect(left, top - sh, sw, sd + sh);
+  // Dibujar solo las 2 caras visibles (las que miran hacia abajo / pantalla)
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const cross = (baseArr[j][0] - baseArr[i][0]);
+    if (cross < 0) {
+      const shade = i % 2 === 0 ? wallLight : wallDark;
+      drawPoly(ctx, [baseArr[i], baseArr[j], topArr[j], topArr[i]], shade, outline, 0.55);
 
-  if (b.style === 'gable_house') {
-    const peakH = Math.max(3, sh * 0.54);
-    ctx.fillStyle = roof;
-    ctx.beginPath();
-    ctx.moveTo(left - 0.8, top - sh + sd * 0.52);
-    ctx.lineTo(left + sw * 0.5, top - sh - peakH);
-    ctx.lineTo(left + sw + 0.8, top - sh + sd * 0.52);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = isNight ? '#1f2937' : shadeHex(b.roofColor, 0.84);
-    ctx.beginPath();
-    ctx.moveTo(left - 0.8, top - sh + sd * 0.52);
-    ctx.lineTo(left + sw * 0.5, top - sh - peakH);
-    ctx.lineTo(left + sw * 0.5, top - sh + sd * 0.94);
-    ctx.lineTo(left - 0.8, top - sh + sd);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-    ctx.beginPath();
-    ctx.moveTo(left + sw * 0.5, top - sh - peakH);
-    ctx.lineTo(left + sw + 0.8, top - sh + sd * 0.52);
-    ctx.stroke();
-  } else if (b.style === 'warehouse') {
-    // Galpón metálico con franjas acanaladas claras (nunca rectángulo gris liso)
-    ctx.fillStyle = isNight ? '#243041' : '#d6dee4';
-    ctx.fillRect(left, top - sh, sw, sd);
-    ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.8)' : 'rgba(71,85,105,0.32)';
-    ctx.strokeRect(left, top - sh, sw, sd);
-    if (!isNight && sw > 12) {
-      ctx.strokeStyle = 'rgba(100,116,139,0.35)';
-      ctx.lineWidth = 1;
-      for (let gx = left + 5; gx < left + sw - 3; gx += 6) {
-        ctx.beginPath();
-        ctx.moveTo(gx, top - sh + 1);
-        ctx.lineTo(gx, top - sh + sd - 1);
-        ctx.stroke();
-      }
-      // Franja tragaluz celeste suave
-      ctx.fillStyle = 'rgba(125,211,252,0.5)';
-      ctx.fillRect(left + 4, top - sh + sd * 0.42, sw - 8, Math.max(2, sd * 0.16));
-    }
-  } else {
-    // Techo plano cálido (terraza, edificio, escuela, hospital, cívico)
-    ctx.fillStyle = roof;
-    ctx.fillRect(left, top - sh, sw, sd);
-    ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.8)' : 'rgba(71,85,105,0.3)';
-    ctx.strokeRect(left, top - sh, sw, sd);
-
-    if (detailed && sw > 10 && b.style !== 'hospital') {
-      ctx.fillStyle = isNight ? '#1e293b' : shadeHex(b.roofColor, 0.92);
-      ctx.fillRect(left + 2, top - sh + 2, sw - 4, sd - 4);
-    }
-
-    // Cruz roja en Hospital y CAPS
-    if (b.style === 'hospital') {
-      const cw = Math.max(6, Math.min(sw, sd) * 0.56);
-      const thick = Math.max(2.2, cw * 0.34);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(sx - cw / 2, top - sh + sd / 2 - thick / 2, cw, thick);
-      ctx.fillRect(sx - thick / 2, top - sh + sd / 2 - cw / 2, thick, cw);
-    }
-
-    // Tanque de agua celeste visible en terrazas y departamentos
-    if (detailed && b.hasTank && sw > 7) {
-      ctx.fillStyle = '#0ea5e9';
-      ctx.fillRect(left + sw * 0.62, top - sh + sd * 0.15, Math.max(2.8, 3.6 * scale), Math.max(3.2, 4.2 * scale));
-    }
-  }
-
-  // Ventanas / puertas en zoom detallado
-  if (detailed && sw >= 8) {
-    const winColor = isNight ? 'rgba(253, 224, 71, 0.8)' : '#3b526b';
-    if (b.style === 'apartment' || b.style === 'hospital' || b.style === 'school' || b.style === 'civic') {
-      const cols = Math.max(2, Math.min(5, Math.floor(wallLeftW / 5.5)));
-      const rows = Math.max(2, Math.min(5, Math.floor((sh + sd * 0.25) / 6.2)));
-      const gx = wallLeftW / (cols + 0.8);
-      const gy = (sh + sd * 0.2) / (rows + 0.8);
-      ctx.fillStyle = winColor;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          ctx.fillRect(left + 2 + c * gx, top - sh + sd + 1 + r * gy - sd * 0.08, Math.max(1.6, gx * 0.52), Math.max(1.8, gy * 0.52));
+      // Detalle de fachadas: portón en galpones, ventanas en edificios/casas
+      if (detailed) {
+        const edgeLen = Math.hypot(baseArr[j][0] - baseArr[i][0], baseArr[j][1] - baseArr[i][1]);
+        if (b.style === 'warehouse' && edgeLen >= 10) {
+          // Zócalo inferior gris hormigón
+          const zH = sh * 0.25;
+          const lerp = (a: [number, number], c: [number, number], t: number): [number, number] => [
+            a[0] + (c[0] - a[0]) * t,
+            a[1] + (c[1] - a[1]) * t,
+          ];
+          drawPoly(
+            ctx,
+            [baseArr[i], baseArr[j], lerp(baseArr[j], topArr[j], 0.25), lerp(baseArr[i], topArr[i], 0.25)],
+            isNight ? '#1e293b' : '#b8b2a6'
+          );
+          // Portón corredizo metálico grande
+          const gA = lerp(baseArr[i], baseArr[j], 0.3);
+          const gB = lerp(baseArr[i], baseArr[j], 0.72);
+          const gC = [gB[0], gB[1] - sh * 0.68] as [number, number];
+          const gD = [gA[0], gA[1] - sh * 0.68] as [number, number];
+          drawPoly(ctx, [gA, gB, gC, gD], isNight ? '#0f172a' : '#475569', '#1e293b', 0.8);
+          if (zH > 1.5 && !isNight) {
+            ctx.strokeStyle = 'rgba(203,213,225,0.45)';
+            ctx.lineWidth = 0.6;
+            ctx.beginPath();
+            ctx.moveTo(gA[0], gA[1] - sh * 0.34);
+            ctx.lineTo(gB[0], gB[1] - sh * 0.34);
+            ctx.stroke();
+          }
+        } else if (
+          (b.style === 'apartment' || b.style === 'hospital' || b.style === 'school' || b.style === 'civic') &&
+          edgeLen >= 10
+        ) {
+          const cols = Math.max(2, Math.min(5, Math.floor(edgeLen / 6.5)));
+          const rows = Math.max(1, Math.min(5, Math.floor(sh / 5.5)));
+          ctx.fillStyle = isNight ? 'rgba(253,224,71,0.82)' : '#3b526b';
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const t = (c + 0.5) / cols;
+              const wx = baseArr[i][0] + (baseArr[j][0] - baseArr[i][0]) * t;
+              const wy = baseArr[i][1] + (baseArr[j][1] - baseArr[i][1]) * t - (r + 0.45) * (sh / (rows + 0.25));
+              ctx.fillRect(wx - 1.5, wy - 1.5, 3, 2.6);
+            }
+          }
         }
       }
-    } else if (b.style === 'gable_house' || b.style === 'flat_house') {
-      ctx.fillStyle = winColor;
-      ctx.fillRect(left + 2.2, top + sd * 0.56, Math.max(1.8, wallLeftW * 0.22), Math.max(2, 2.8 * scale));
-      ctx.fillStyle = '#7c4d35';
-      ctx.fillRect(left + wallLeftW * 0.55, top + sd * 0.58, Math.max(2, wallLeftW * 0.22), Math.max(2.8, 4 * scale));
+    }
+  }
+
+  // TECHO según estilo arquitectónico
+  const roof = isNight ? '#2a374b' : b.roofColor;
+
+  if (b.style === 'warehouse') {
+    if (b.warehouseVariant === 'arched') {
+      // Galpón PARABÓLICO / tinglado curvo auténtico pampeano
+      const ridgeH = sh + Math.max(4, hd * scale * 0.42);
+      const rLeft = pt(-hw, 0, ridgeH);
+      const rRight = pt(hw, 0, ridgeH);
+      const midFront = [(t3[0] + t2[0]) / 2, (t3[1] + t2[1]) / 2] as [number, number];
+      const midBack = [(t0[0] + t1[0]) / 2, (t0[1] + t1[1]) / 2] as [number, number];
+
+      // Gradiente metálico cilíndrico de chapa zinc
+      const grad = ctx.createLinearGradient(midBack[0], midBack[1] - 4, midFront[0], midFront[1] + 2);
+      if (isNight) {
+        grad.addColorStop(0, '#1e293b');
+        grad.addColorStop(0.5, '#334155');
+        grad.addColorStop(1, '#1f2937');
+      } else {
+        grad.addColorStop(0, '#9fb0c1');
+        grad.addColorStop(0.45, '#f2f6fa');
+        grad.addColorStop(0.75, '#cad6e2');
+        grad.addColorStop(1, '#7f93a8');
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(t0[0], t0[1]);
+      ctx.lineTo(t1[0], t1[1]);
+      ctx.quadraticCurveTo(rRight[0], rRight[1] - 2, t2[0], t2[1]);
+      ctx.lineTo(t3[0], t3[1]);
+      ctx.quadraticCurveTo(rLeft[0], rLeft[1] - 2, t0[0], t0[1]);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+
+      // Costillas de chapa acanalada y tragaluces celestes
+      if (detailed) {
+        const ribs = Math.max(4, Math.min(14, Math.floor(b.w / 5)));
+        ctx.strokeStyle = isNight ? 'rgba(148,163,184,0.18)' : 'rgba(71,85,105,0.28)';
+        ctx.lineWidth = 0.7;
+        for (let k = 1; k < ribs; k++) {
+          const u = -hw + (b.w * k) / ribs;
+          const a = pt(u, -hd, sh);
+          const c = pt(u, hd, sh);
+          const peak = pt(u, 0, ridgeH);
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.quadraticCurveTo(peak[0], peak[1] - 2, c[0], c[1]);
+          ctx.stroke();
+        }
+        // Chapas traslúcidas celestes
+        if (!isNight && ribs >= 6) {
+          for (const frac of [0.3, 0.7]) {
+            const u = -hw + b.w * frac;
+            const s1 = pt(u - 1.5, -hd * 0.55, sh + (ridgeH - sh) * 0.72);
+            const s2 = pt(u + 1.5, -hd * 0.55, sh + (ridgeH - sh) * 0.72);
+            const s3 = pt(u + 1.5, hd * 0.55, sh + (ridgeH - sh) * 0.72);
+            const s4 = pt(u - 1.5, hd * 0.55, sh + (ridgeH - sh) * 0.72);
+            drawPoly(ctx, [s1, s2, s3, s4], 'rgba(125,211,252,0.55)');
+          }
+        }
+      }
+    } else {
+      // Nave industrial a DOS AGUAS con chapa acanalada, cumbrera blanca y tragaluces
+      const ridgeH = sh + Math.max(4, hd * scale * 0.36);
+      const r0 = pt(-hw, 0, ridgeH);
+      const r1 = pt(hw, 0, ridgeH);
+      drawPoly(ctx, [t0, t1, r1, r0], roof, outline, 0.6);
+      drawPoly(ctx, [r0, r1, t2, t3], isNight ? '#1f2937' : shadeHex(b.roofColor, 0.84), outline, 0.6);
+      ctx.strokeStyle = isNight ? 'rgba(203,213,225,0.2)' : 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(r0[0], r0[1]);
+      ctx.lineTo(r1[0], r1[1]);
+      ctx.stroke();
+
+      if (detailed && !isNight) {
+        const ribs = Math.max(4, Math.min(12, Math.floor(b.w / 6)));
+        ctx.strokeStyle = 'rgba(51,65,85,0.22)';
+        ctx.lineWidth = 0.6;
+        for (let k = 1; k < ribs; k++) {
+          const u = -hw + (b.w * k) / ribs;
+          const a = pt(u, -hd, sh);
+          const m = pt(u, 0, ridgeH);
+          const c = pt(u, hd, sh);
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(m[0], m[1]);
+          ctx.lineTo(c[0], c[1]);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Silos metálicos agroindustriales junto a galpones grandes de la traza ferroviaria / Parque Industrial
+    if (detailed && b.hasSilos) {
+      for (const sIdx of [0, 1]) {
+        const sCenter = pt(hw + 7, -hd + 8 + sIdx * 13);
+        const sr = Math.max(4.5, 5.4 * scale);
+        const sHeight = Math.max(10, 14 * scale);
+        ctx.fillStyle = isNight ? '#334155' : '#cbd5e1';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 0.8;
+        ctx.fillRect(sCenter[0] - sr, sCenter[1] - sHeight, sr * 2, sHeight);
+        ctx.strokeRect(sCenter[0] - sr, sCenter[1] - sHeight, sr * 2, sHeight);
+        // Techo cónico brillante del silo
+        ctx.beginPath();
+        ctx.moveTo(sCenter[0] - sr - 0.8, sCenter[1] - sHeight);
+        ctx.lineTo(sCenter[0], sCenter[1] - sHeight - sr * 1.15);
+        ctx.lineTo(sCenter[0] + sr + 0.8, sCenter[1] - sHeight);
+        ctx.closePath();
+        ctx.fillStyle = isNight ? '#475569' : '#f1f5f9';
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  } else if (b.style === 'gable_house') {
+    // Casa a dos aguas REAL rotada siguiendo el eje largo de la cuadra
+    const ridgeH = sh + Math.max(2.6, Math.min(8, hd * scale * 0.45));
+    const r0 = pt(-hw, 0, ridgeH);
+    const r1 = pt(hw, 0, ridgeH);
+    drawPoly(ctx, [t0, t1, r1, r0], roof, outline, 0.55);
+    drawPoly(ctx, [r0, r1, t2, t3], isNight ? '#1f2937' : shadeHex(b.roofColor, 0.82), outline, 0.55);
+    // Cumbrera iluminada
+    ctx.strokeStyle = isNight ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(r0[0], r0[1]);
+    ctx.lineTo(r1[0], r1[1]);
+    ctx.stroke();
+  } else {
+    // Techo plano (terraza, edificio, hospital, escuela, cívico)
+    drawPoly(ctx, [t0, t1, t2, t3], roof, outline, 0.6);
+
+    if (detailed && b.style !== 'hospital') {
+      const m = Math.min(2.2, Math.min(hw, hd) * 0.25);
+      drawPoly(
+        ctx,
+        [pt(-hw + m, -hd + m, sh), pt(hw - m, -hd + m, sh), pt(hw - m, hd - m, sh), pt(-hw + m, hd - m, sh)],
+        isNight ? '#1e293b' : shadeHex(b.roofColor, 0.92)
+      );
+    }
+
+    // Cruz roja orientada en Hospital y CAPS
+    if (b.style === 'hospital') {
+      const cr = Math.max(4.5, Math.min(hw, hd) * 0.52);
+      const ct = cr * 0.36;
+      drawPoly(ctx, [pt(-cr, -ct, sh), pt(cr, -ct, sh), pt(cr, ct, sh), pt(-cr, ct, sh)], '#ef4444');
+      drawPoly(ctx, [pt(-ct, -cr, sh), pt(ct, -cr, sh), pt(ct, cr, sh), pt(-ct, cr, sh)], '#ef4444');
+    }
+
+    // Bandera argentina en el mástil de edificios cívicos (Municipalidad / Concejo)
+    if (detailed && b.style === 'civic') {
+      const mast = pt(0, 0, sh);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(mast[0], mast[1]);
+      ctx.lineTo(mast[0], mast[1] - 13);
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(mast[0], mast[1] - 13, 9, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(mast[0], mast[1] - 11, 9, 2);
+    }
+
+    // Tanque de agua celeste en terrazas y departamentos
+    if (detailed && b.hasTank && b.w >= 9) {
+      const tk = pt(hw * 0.48, -hd * 0.35, sh);
+      const tw = Math.max(2.6, 3.3 * scale);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 0.6;
+      ctx.fillRect(tk[0] - tw / 2, tk[1] - tw, tw, tw * 1.15);
+      ctx.strokeRect(tk[0] - tw / 2, tk[1] - tw, tw, tw * 1.15);
     }
   }
 }
@@ -407,13 +609,20 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         cx /= poly.length;
         cy /= poly.length;
         tctx.strokeStyle = '#e7dec8';
-        tctx.lineWidth = 4;
+        tctx.lineWidth = 5;
         tctx.beginPath();
-        tctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
-        tctx.lineTo(toX(cx), toY(cy));
-        const mid = Math.floor(poly.length / 2);
-        tctx.lineTo(toX(poly[mid][0]), toY(poly[mid][1]));
+        // Senderos radiales / diagonales desde las esquinas hacia el centro
+        const stepP = Math.max(1, Math.floor(poly.length / 4));
+        for (let pi = 0; pi < poly.length; pi += stepP) {
+          tctx.moveTo(toX(poly[pi][0]), toY(poly[pi][1]));
+          tctx.lineTo(toX(cx), toY(cy));
+        }
         tctx.stroke();
+        // Explanada circular central en la plaza
+        tctx.fillStyle = '#efe6d2';
+        tctx.beginPath();
+        tctx.arc(toX(cx), toY(cy), 8 * scale, 0, Math.PI * 2);
+        tctx.fill();
       }
     }
 

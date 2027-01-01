@@ -31,14 +31,14 @@ export interface MapJson {
 }
 
 export const MAP_DATA = rawMapData as unknown as MapJson;
-// [cx, cy, w, d, h, kind] donde kind: 'r'|'t'|'i'|'h'|'s'
-const OVERTURE_BUILDINGS = rawOvertureData as unknown as [number, number, number, number, number, string][];
+// [cx, cy, w, d, h, kind, angleDeg]
+const OVERTURE_BUILDINGS = rawOvertureData as unknown as [number, number, number, number, number, string, number?][];
 
 export type BuildingStyle =
   | 'gable_house' // casa techo a dos aguas colorido
   | 'flat_house'  // casa moderna/terraza crema con tanque de agua
   | 'apartment'   // edificio de departamentos 3-6 pisos
-  | 'warehouse'   // galpón industrial con franjas metálicas
+  | 'warehouse'   // galpón parabólico / nave industrial a dos aguas
   | 'hospital'    // blanco con cruz roja
   | 'school'      // edificio escolar celeste/crema
   | 'civic';      // edificio público/municipal
@@ -49,7 +49,11 @@ export interface CityBuilding {
   w: number;
   d: number;
   h: number;
+  angle: number; // radianes de orientación real (ej. ±45° en el casco de Pico)
   style: BuildingStyle;
+  warehouseVariant?: 'arched' | 'pitched';
+  hasSilos?: boolean;
+  hasYardPatio?: boolean;
   roofColor: string;
   wallColor: string;
   sideColor: string;
@@ -84,6 +88,13 @@ const GABLE_ROOFS = [
   '#e2a556', // ocre dorado
   '#c95d4c', // teja bordó
   '#d4a373', // teja arena
+];
+
+const WAREHOUSE_PITCHED_ROOFS = [
+  '#cfd9e2', // chapa zinc brillante
+  '#7e9eb8', // azul acero industrial
+  '#c96e57', // chapa roja galpón
+  '#8fb0a5', // chapa verde industrial
 ];
 
 const TERRACE_ROOFS = [
@@ -156,7 +167,6 @@ export function getBuiltCity(): BuiltCity {
   const roadChunks = new Map<string, RoadSeg[]>();
   const labelChunks = new Map<string, RoadLabel[]>();
 
-  // Indexar calles primero para chequeos geométricos estrictos
   for (const r of MAP_DATA.roads) {
     const added = new Set<string>();
     for (let i = 0; i < r.p.length - 1; i++) {
@@ -195,8 +205,7 @@ export function getBuiltCity(): BuiltCity {
     return out;
   };
 
-  // Devuelve true si un punto está estrictamente despejado de calles y vías
-  const isClearOfRoads = (x: number, y: number, extraPad = 1.5): boolean => {
+  const isClearOfRoads = (x: number, y: number, extraPad = 1.2): boolean => {
     const roads = nearbyRoads(x, y);
     for (const r of roads) {
       const minClear = roadHalfClearance(r) + extraPad;
@@ -208,9 +217,8 @@ export function getBuiltCity(): BuiltCity {
     return true;
   };
 
-  // Ajusta la altura de extrusión para que el techo jamás tape una calle ubicada al norte
-  const maxSafeHeight = (cx: number, cy: number, d: number, desiredH: number): number => {
-    const northEdgeY = cy - d * 0.5;
+  const maxSafeHeight = (cx: number, cy: number, halfSpan: number, desiredH: number): number => {
+    const northEdgeY = cy - halfSpan * 0.6;
     const roads = nearbyRoads(cx, northEdgeY);
     let minGap = 999;
     for (const r of roads) {
@@ -218,15 +226,14 @@ export function getBuiltCity(): BuiltCity {
       for (let i = 0; i < r.p.length - 1; i++) {
         const [x1, y1] = r.p[i];
         const [x2, y2] = r.p[i + 1];
-        // Solo nos preocupa si la calle pasa al norte del edificio (y < northEdgeY)
         if (y1 > northEdgeY && y2 > northEdgeY) continue;
         const dist = distToSegment(cx, northEdgeY, x1, y1, x2, y2) - clr;
         if (dist < minGap) minGap = dist;
       }
     }
-    if (minGap <= 0) return 0; // descartar si pisa calle
-    const maxIsoH = (minGap * ISO_Y) / 0.72;
-    return Math.min(desiredH, Math.max(5, maxIsoH));
+    if (minGap <= 0) return 0;
+    const maxIsoH = (minGap * ISO_Y) / 0.65;
+    return Math.min(desiredH, Math.max(5.5, maxIsoH));
   };
 
   const isInsideWaterOrPark = (x: number, y: number): boolean => {
@@ -252,31 +259,45 @@ export function getBuiltCity(): BuiltCity {
     w: number;
     d: number;
     h: number;
+    angle: number;
     style: BuildingStyle;
     seed: number;
     force?: boolean;
   }) => {
+    const cosA = Math.cos(raw.angle);
+    const sinA = Math.sin(raw.angle);
+    const hw = raw.w * 0.44;
+    const hd = raw.d * 0.44;
+
     if (!raw.force) {
       if (isInsideWaterOrPark(raw.x, raw.y)) return;
-      // Chequear centro y 4 esquinas contra calles
-      if (!isClearOfRoads(raw.x, raw.y, 1.0)) return;
-      const hw = raw.w * 0.44;
-      const hd = raw.d * 0.44;
-      if (
-        !isClearOfRoads(raw.x - hw, raw.y - hd, 0.5) ||
-        !isClearOfRoads(raw.x + hw, raw.y - hd, 0.5) ||
-        !isClearOfRoads(raw.x - hw, raw.y + hd, 0.5) ||
-        !isClearOfRoads(raw.x + hw, raw.y + hd, 0.5)
-      ) {
-        return;
+      if (!isClearOfRoads(raw.x, raw.y, 0.8)) return;
+      // Validar las 4 esquinas REALES rotadas contra las calles cercanas
+      const corners = [
+        [hw, hd], [hw, -hd], [-hw, hd], [-hw, -hd],
+      ];
+      for (const [lu, lv] of corners) {
+        const wx = raw.x + lu * cosA - lv * sinA;
+        const wy = raw.y + lu * sinA + lv * cosA;
+        if (!isClearOfRoads(wx, wy, 0.4)) return;
       }
     }
-    const safeH = raw.force ? raw.h : maxSafeHeight(raw.x, raw.y, raw.d, raw.h);
+
+    const yExtent = Math.abs(raw.w * 0.5 * sinA) + Math.abs(raw.d * 0.5 * cosA);
+    const safeH = raw.force ? raw.h : maxSafeHeight(raw.x, raw.y, yExtent, raw.h);
     if (safeH < 5) return;
 
     const wallIdx = Math.floor(raw.seed * WALL_COLORS.length) % WALL_COLORS.length;
     const roofIdx = Math.floor(hash2(raw.y + 5, raw.x - 3) * GABLE_ROOFS.length) % GABLE_ROOFS.length;
+    const whRoofIdx = Math.floor(hash2(raw.x + 17, raw.y - 11) * WAREHOUSE_PITCHED_ROOFS.length) % WAREHOUSE_PITCHED_ROOFS.length;
     const terraceIdx = Math.floor(raw.seed * TERRACE_ROOFS.length) % TERRACE_ROOFS.length;
+
+    const isWarehouse = raw.style === 'warehouse';
+    const warehouseVariant: 'arched' | 'pitched' | undefined = isWarehouse
+      ? raw.seed < 0.54 ? 'arched' : 'pitched'
+      : undefined;
+    const inAgroRail = (raw.x < -950 && raw.y > 1750) || (Math.hypot(raw.x, raw.y) > 480 && Math.abs(raw.y - (0.34 * raw.x - 50)) < 280);
+    const hasSilos = isWarehouse && inAgroRail && raw.w >= 34 && raw.seed > 0.62;
 
     buildings.push({
       x: raw.x,
@@ -284,86 +305,108 @@ export function getBuiltCity(): BuiltCity {
       w: raw.w,
       d: raw.d,
       h: Math.round(safeH),
+      angle: raw.angle,
       style: raw.style,
+      warehouseVariant,
+      hasSilos,
+      hasYardPatio: isWarehouse || raw.style === 'school' || raw.style === 'hospital' || raw.style === 'civic',
       roofColor:
         raw.style === 'hospital'
           ? '#ffffff'
           : raw.style === 'school'
-            ? '#e0f2fe'
+            ? '#bfe3fa'
             : raw.style === 'civic'
-              ? '#dbeafe'
-              : raw.style === 'warehouse'
-                ? '#c7d2da'
+              ? '#c7dcf5'
+              : isWarehouse
+                ? warehouseVariant === 'arched'
+                  ? '#cfd9e2'
+                  : WAREHOUSE_PITCHED_ROOFS[whRoofIdx]
                 : raw.style === 'apartment'
                   ? '#e6dfd3'
                   : raw.style === 'flat_house'
                     ? TERRACE_ROOFS[terraceIdx]
                     : GABLE_ROOFS[roofIdx],
-      wallColor: raw.style === 'hospital' ? '#ffffff' : raw.style === 'school' ? '#e6f4fd' : WALL_COLORS[wallIdx],
-      sideColor: raw.style === 'hospital' ? '#e2e8f0' : SIDE_COLORS[wallIdx],
+      wallColor:
+        raw.style === 'hospital'
+          ? '#ffffff'
+          : raw.style === 'school'
+            ? '#e6f4fd'
+            : isWarehouse
+              ? '#ece5d9'
+              : WALL_COLORS[wallIdx],
+      sideColor:
+        raw.style === 'hospital'
+          ? '#e2e8f0'
+          : isWarehouse
+            ? '#cfc6b8'
+            : SIDE_COLORS[wallIdx],
       hasPool: (raw.style === 'gable_house' || raw.style === 'flat_house') && Math.hypot(raw.x, raw.y) > 420 && raw.seed > 0.87,
       hasTank: raw.style === 'flat_house' || raw.style === 'apartment' || raw.style === 'hospital',
       seed: raw.seed,
     });
   };
 
-  // 1) Edificios públicos emblemáticos garantizados en sus coordenadas GPS exactas
-  const iconics: { x: number; y: number; w: number; d: number; h: number; style: BuildingStyle }[] = [
-    { x: -758, y: 1534, w: 62, d: 42, h: 24, style: 'hospital' }, // Hospital Gobernador Centeno
-    { x: 340, y: -2220, w: 46, d: 30, h: 18, style: 'hospital' }, // Hospital Comunitario Barrio Federal
-    { x: -35, y: 33, w: 36, d: 26, h: 22, style: 'civic' },       // Municipalidad de General Pico
-    { x: -115, y: 90, w: 28, d: 22, h: 18, style: 'civic' },      // Concejo Deliberante
-    { x: -171, y: 1216, w: 24, d: 18, h: 13, style: 'hospital' }, // CAPS Abudara
-    { x: -1455, y: 1326, w: 24, d: 18, h: 13, style: 'hospital' },// CAPS Brown
-    { x: 15, y: -916, w: 24, d: 18, h: 13, style: 'hospital' },   // CAPS Frank Allan
-    { x: 558, y: 1374, w: 24, d: 18, h: 13, style: 'hospital' },  // CAPS Barrio Este
-    { x: -1610, y: 45, w: 24, d: 18, h: 13, style: 'hospital' },  // CAPS Rucci
-    { x: -162, y: 1686, w: 24, d: 18, h: 13, style: 'hospital' }, // CAPS Knobel
-    { x: 1398, y: 494, w: 24, d: 18, h: 13, style: 'hospital' },  // CAPS Energía y Progreso
+  // 1) Edificios públicos emblemáticos orientados al damero real de General Pico (45° = 0.785 rad)
+  const DEG45 = Math.PI / 4;
+  const iconics: { x: number; y: number; w: number; d: number; h: number; angle: number; style: BuildingStyle }[] = [
+    { x: -758, y: 1534, w: 62, d: 38, h: 22, angle: -DEG45, style: 'hospital' }, // Hospital Gobernador Centeno
+    { x: 340, y: -2220, w: 46, d: 28, h: 16, angle: 0, style: 'hospital' },      // Hospital Comunitario Barrio Federal
+    { x: -35, y: 33, w: 36, d: 24, h: 20, angle: -DEG45, style: 'civic' },       // Municipalidad de General Pico
+    { x: -115, y: 90, w: 28, d: 20, h: 16, angle: DEG45, style: 'civic' },       // Concejo Deliberante
+    { x: -171, y: 1216, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' }, // CAPS Abudara
+    { x: -1455, y: 1326, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' },// CAPS Brown
+    { x: 15, y: -916, w: 22, d: 16, h: 12, angle: DEG45, style: 'hospital' },    // CAPS Frank Allan
+    { x: 558, y: 1374, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' },  // CAPS Barrio Este
+    { x: -1610, y: 45, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' },  // CAPS Rucci
+    { x: -162, y: 1686, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' }, // CAPS Knobel
+    { x: 1398, y: 494, w: 22, d: 16, h: 12, angle: DEG45, style: 'hospital' },   // CAPS Energía y Progreso
   ];
   for (const ic of iconics) {
     tryAddBuilding({ ...ic, seed: 0.5, force: true });
-    publicSeen.add(`${Math.round(ic.x / 30)}_${Math.round(ic.y / 30)}`);
+    publicSeen.add(`${Math.round(ic.x / 28)}_${Math.round(ic.y / 28)}`);
   }
 
-  // 2) Edificios públicos etiquetados en OSM (respetando calles para no pisar Av. San Martín)
+  // 2) Edificios públicos de OSM (respetando calles)
   for (const b of MAP_DATA.buildings) {
     const [cx, cy, w, d, h, kind] = b;
     if (kind !== 'hospital' && kind !== 'school' && kind !== 'civic') continue;
-    const pk = `${Math.round(cx / 30)}_${Math.round(cy / 30)}`;
+    const pk = `${Math.round(cx / 28)}_${Math.round(cy / 28)}`;
     if (publicSeen.has(pk)) continue;
     publicSeen.add(pk);
+    const angle = Math.hypot(cx, cy) < 1900 ? -DEG45 : 0;
     tryAddBuilding({
-      x: cx, y: cy, w: Math.min(48, w), d: Math.min(40, d), h: Math.min(20, h),
+      x: cx, y: cy, w: Math.min(48, Math.max(w, d)), d: Math.min(34, Math.min(w, d)), h: Math.min(20, h),
+      angle,
       style: kind === 'hospital' ? 'hospital' : kind === 'school' ? 'school' : 'civic',
       seed: hash2(cx, cy),
       force: false,
     });
   }
 
-  // 3) 12.000 EDIFICIOS REALES DE GENERAL PICO (Overture Maps 2026-12-16.0)
+  // 3) 24.000 EDIFICIOS REALES ORIENTADOS DE GENERAL PICO (Overture Maps)
   for (const ob of OVERTURE_BUILDINGS) {
-    const [cx, cy, w, d, h, k] = ob;
-    const pk = `${Math.round(cx / 30)}_${Math.round(cy / 30)}`;
+    const [cx, cy, w, d, h, k, angleDeg] = ob;
+    const pk = `${Math.round(cx / 26)}_${Math.round(cy / 26)}`;
     if (publicSeen.has(pk)) continue;
     const seed = hash2(cx, cy);
     const distC = Math.hypot(cx, cy);
+    const angle = ((angleDeg ?? (distC < 1900 ? -45 : 0)) * Math.PI) / 180;
+
     let style: BuildingStyle;
     if (k === 'h') style = 'hospital';
     else if (k === 's') style = 'school';
-    else if (k === 'i' || (cx < -1050 && cy > 1800 && Math.max(w, d) >= 24)) style = 'warehouse';
-    else if (k === 't' || (distC < 520 && seed < 0.28)) style = 'apartment';
+    else if (k === 'i' && distC > 440) style = 'warehouse';
+    else if (k === 't' || (distC < 480 && seed < 0.34)) style = 'apartment';
     else style = seed < 0.78 ? 'gable_house' : 'flat_house';
 
-    // Limitar tamaños raros para evitar bloques rectangulares feos
-    const cw = Math.max(7, Math.min(style === 'warehouse' ? 68 : 28, w));
-    const cd = Math.max(7, Math.min(style === 'warehouse' ? 48 : 24, d));
-    const ch = style === 'apartment' ? Math.max(16, Math.min(34, h)) : Math.max(7, Math.min(13, h));
+    const cw = Math.max(6, Math.min(style === 'warehouse' ? 76 : 28, w));
+    const cd = Math.max(5, Math.min(style === 'warehouse' ? 42 : 22, d));
+    const ch = style === 'apartment' ? Math.max(16, Math.min(32, h)) : style === 'warehouse' ? Math.max(9, Math.min(15, h)) : Math.max(7, Math.min(12, h));
 
-    tryAddBuilding({ x: cx, y: cy, w: cw, d: cd, h: ch, style, seed });
+    tryAddBuilding({ x: cx, y: cy, w: cw, d: cd, h: ch, angle, style, seed });
   }
 
-  // 4) Arbolado dentro de plazas y parques reales (nunca sobre calles)
+  // 4) Arbolado dentro de plazas y parques reales
   for (const poly of MAP_DATA.parks) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const [x, y] of poly) {
@@ -373,42 +416,43 @@ export function getBuiltCity(): BuiltCity {
       if (y > maxY) maxY = y;
     }
     if (maxX - minX > 1500 || maxY - minY > 1500) continue;
-    const step = 26;
+    const step = 24;
     for (let x = minX + 10; x < maxX - 8; x += step) {
       for (let y = minY + 10; y < maxY - 8; y += step) {
         const s = hash2(x, y);
-        if (s > 0.66) continue;
-        const jx = x + (s - 0.33) * 16;
-        const jy = y + (hash2(y, x) - 0.5) * 16;
+        if (s > 0.64) continue;
+        const jx = x + (s - 0.32) * 14;
+        const jy = y + (hash2(y, x) - 0.5) * 14;
         if (!pointInPoly(jx, jy, poly)) continue;
         if (!isClearOfRoads(jx, jy, 3)) continue;
         trees.push({
           x: Math.round(jx),
           y: Math.round(jy),
-          r: 5 + s * 4.5,
-          kind: s > 0.54 ? 'jacaranda' : s > 0.46 ? 'lapacho' : s > 0.38 ? 'pine' : 'green',
+          r: 4.8 + s * 4.4,
+          kind: s > 0.52 ? 'jacaranda' : s > 0.44 ? 'lapacho' : s > 0.36 ? 'pine' : 'green',
         });
       }
     }
   }
 
-  // Arbolado urbano disperso en espacios verdes libres lejos de calles y edificios
-  for (let i = 0; i < OVERTURE_BUILDINGS.length; i += 6) {
-    const [cx, cy] = OVERTURE_BUILDINGS[i];
+  // Arbolado de corazón de manzana (patios internos de casas)
+  for (let i = 0; i < OVERTURE_BUILDINGS.length; i += 7) {
+    const [cx, cy, , , , k, angleDeg] = OVERTURE_BUILDINGS[i];
+    if (k === 'i') continue; // sin árboles sobre playas de galpones
     const s = hash2(cy + 11, cx - 7);
-    const tx = cx + (s > 0.5 ? 11 : -11);
-    const ty = cy + 6;
+    const ang = ((angleDeg ?? -45) * Math.PI) / 180;
+    const tx = cx + Math.cos(ang + Math.PI / 2) * (s > 0.5 ? 11 : -11);
+    const ty = cy + Math.sin(ang + Math.PI / 2) * (s > 0.5 ? 11 : -11);
     if (!isClearOfRoads(tx, ty, 3)) continue;
     if (isInsideWaterOrPark(tx, ty)) continue;
     trees.push({
       x: Math.round(tx),
       y: Math.round(ty),
-      r: 4.5 + s * 3,
+      r: 4.2 + s * 3,
       kind: s > 0.88 ? 'jacaranda' : s > 0.78 ? 'lapacho' : s > 0.66 ? 'pine' : 'green',
     });
   }
 
-  // Indexar por chunks espaciales
   const buildingChunks = new Map<string, CityBuilding[]>();
   const treeChunks = new Map<string, CityTree[]>();
   for (const b of buildings) pushToChunk(buildingChunks, b.x, b.y, CHUNK, b);
