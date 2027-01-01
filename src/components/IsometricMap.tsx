@@ -624,30 +624,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     tctx.stroke();
     tctx.restore();
 
-    // 8. Nombres de calles sobre el asfalto/tierra
-    tctx.save();
-    tctx.font = `700 ${lod === 'detail' ? 11 : 8.5}px system-ui, -apple-system, sans-serif`;
-    tctx.textAlign = 'center';
-    tctx.textBaseline = 'middle';
-    for (const lbl of tileLabels) {
-      if (lod === 'overview' && lbl.t === 'residential') continue;
-      const lx = toX(lbl.x);
-      const ly = toY(lbl.y);
-      if (lx < -40 || lx > TILE_PX + 40 || ly < -40 || ly > TILE_PX + 40) continue;
-      const isoAngle = Math.atan2(Math.sin(lbl.a) * ISO_Y, Math.cos(lbl.a));
-      tctx.save();
-      tctx.translate(lx, ly);
-      tctx.rotate(isoAngle);
-      tctx.lineWidth = 3;
-      tctx.strokeStyle = isNight ? 'rgba(15,23,42,0.85)' : 'rgba(31,41,55,0.78)';
-      tctx.strokeText(lbl.n, 0, 0);
-      tctx.fillStyle = '#f8fafc';
-      tctx.fillText(lbl.n, 0, 0);
-      tctx.restore();
-    }
-    tctx.restore();
-
-    // 9. Edificios reales (Overture + Públicos OSM) y árboles ordenados por Y
+    // 8. Edificios reales (Overture + Públicos OSM) y árboles ordenados por Y
+    // (Los nombres de calles se dibujan en la capa vectorial nítida por encima de los tiles)
     const drawList: { y: number; fn: () => void }[] = [];
     for (const b of tileBuildings) {
       if (b.x < minWX || b.x > maxWX || b.y < minWY || b.y > maxWY) continue;
@@ -784,24 +762,103 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         ctx.restore();
       }
 
-      // Capas de mapa de calor
+      // Capas de mapa de calor con polígonos oficiales de General Pico (admin_level=9)
       if (heatmap !== 'none' && heatmap !== 'alumbrado') {
+        const barrioPolys = MAP_DATA.barrioPolys || [];
         for (const b of barrios) {
-          const { sx, sy } = toScreen(b.x, b.y, w, h);
-          const rad = b.radius * cam.zoom * 0.9;
           const hc = heatColor(heatmap, b);
-          ctx.fillStyle = hc.color;
-          ctx.beginPath();
-          ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = hc.color.replace(/0\.\d+\)/, '0.85)');
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 12px system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(`${Math.round(hc.value)}%`, sx, sy + 24);
+          const match = barrioPolys.find((p) => {
+            const pn = p.name.toLowerCase();
+            const bn = b.name.toLowerCase();
+            return pn === bn || bn.includes(pn) || pn.includes(bn);
+          });
+          if (match && match.rings.length > 0) {
+            ctx.fillStyle = hc.color;
+            ctx.strokeStyle = hc.color.replace(/0\.\d+\)/, '0.88)');
+            ctx.lineWidth = 2;
+            for (const ring of match.rings) {
+              ctx.beginPath();
+              ring.forEach(([px, py], idx) => {
+                const pt = toScreen(px, py, w, h);
+                if (idx === 0) ctx.moveTo(pt.sx, pt.sy);
+                else ctx.lineTo(pt.sx, pt.sy);
+              });
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+          } else {
+            const { sx, sy } = toScreen(b.x, b.y, w, h);
+            const rad = b.radius * cam.zoom * 0.9;
+            ctx.fillStyle = hc.color;
+            ctx.beginPath();
+            ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = hc.color.replace(/0\.\d+\)/, '0.85)');
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
         }
+      }
+
+      // Nombres de calles NÍTIDOS en capa vectorial nativa (siempre legibles al hacer zoom)
+      if (cam.zoom >= 0.5) {
+        const city = cityRef.current;
+        const cs = city.chunkSize;
+        const cMinX = Math.floor(minWX / cs);
+        const cMaxX = Math.floor(maxWX / cs);
+        const cMinY = Math.floor((minIsoY / ISO_Y) / cs);
+        const cMaxY = Math.floor((maxIsoY / ISO_Y) / cs);
+        const seenLbls = new Set<string>();
+        const labelBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
+        const candidates: { n: string; sx: number; sy: number; a: number; prio: number }[] = [];
+
+        for (let cx = cMinX; cx <= cMaxX; cx++) {
+          for (let cy = cMinY; cy <= cMaxY; cy++) {
+            const ls = city.labelChunks.get(`${cx}_${cy}`);
+            if (!ls) continue;
+            for (const lbl of ls) {
+              if (cam.zoom < 0.72 && lbl.t === 'residential') continue;
+              const { sx, sy } = toScreen(lbl.x, lbl.y, w, h);
+              if (sx < -40 || sx > w + 40 || sy < 110 || sy > h - 64) continue;
+              const key = `${lbl.n}_${Math.round(lbl.x / 180)}_${Math.round(lbl.y / 180)}`;
+              if (seenLbls.has(key)) continue;
+              seenLbls.add(key);
+              const prio = lbl.t === 'trunk' ? 0 : lbl.t === 'primary' ? 1 : lbl.t === 'secondary' ? 2 : 3;
+              candidates.push({ n: lbl.n, sx, sy, a: lbl.a, prio });
+            }
+          }
+        }
+        candidates.sort((a, b) => a.prio - b.prio);
+
+        ctx.save();
+        ctx.font = `700 ${cam.zoom >= 0.9 ? 12 : 10.5}px system-ui, -apple-system, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        let drawn = 0;
+        for (const c of candidates) {
+          if (drawn >= 34) break;
+          const tw = ctx.measureText(c.n).width + 8;
+          const bx1 = c.sx - tw * 0.45;
+          const by1 = c.sy - 10;
+          const bx2 = c.sx + tw * 0.45;
+          const by2 = c.sy + 10;
+          if (labelBoxes.some((r) => !(bx2 < r.x1 || bx1 > r.x2 || by2 < r.y1 || by1 > r.y2))) continue;
+          labelBoxes.push({ x1: bx1, y1: by1, x2: bx2, y2: by2 });
+          const isoAngle = Math.atan2(Math.sin(c.a) * ISO_Y, Math.cos(c.a));
+          ctx.save();
+          ctx.translate(c.sx, c.sy);
+          ctx.rotate(isoAngle);
+          ctx.lineWidth = 3.5;
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = isNight ? 'rgba(15,23,42,0.92)' : 'rgba(17,24,39,0.85)';
+          ctx.strokeText(c.n, 0, 0);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(c.n, 0, 0);
+          ctx.restore();
+          drawn++;
+        }
+        ctx.restore();
       }
 
       // Obras en curso (platea beige + cerco naranja + barra de progreso sobre el mapa)
@@ -834,18 +891,21 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         }
       }
 
-      // Etiquetas de barrios + píldoras blancas de EDIFICIOS PÚBLICOS sin solapamientos
+      // Etiquetas de barrios (con decluttering para los 20 barrios oficiales) + píldoras de edificios públicos
       const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
       for (const b of barrios) {
         const { sx, sy } = toScreen(b.x, b.y, w, h);
         if (sx < -80 || sx > w + 80 || sy < -40 || sy > h + 40) continue;
         const badgeColor = b.approval >= 60 ? '#16a34a' : b.approval >= 45 ? '#d97706' : '#dc2626';
-        ctx.font = '800 10.5px system-ui, -apple-system, sans-serif';
+        ctx.font = '800 10px system-ui, -apple-system, sans-serif';
         const label = `${b.name.toUpperCase()} · ${Math.round(b.approval)}%`;
-        const tw = ctx.measureText(label).width + 16;
+        const tw = ctx.measureText(label).width + 14;
         const bx1 = sx - tw / 2;
         const by1 = sy - 10;
-        placedBoxes.push({ x1: bx1 - 4, y1: by1 - 3, x2: bx1 + tw + 4, y2: by1 + 23 });
+        const bx2 = bx1 + tw;
+        const by2 = by1 + 20;
+        if (placedBoxes.some((r) => !(bx2 < r.x1 || bx1 > r.x2 || by2 < r.y1 || by1 > r.y2))) continue;
+        placedBoxes.push({ x1: bx1 - 4, y1: by1 - 3, x2: bx2 + 4, y2: by2 + 3 });
         ctx.fillStyle = 'rgba(27,36,51,0.92)';
         ctx.strokeStyle = badgeColor;
         ctx.lineWidth = 1.8;

@@ -122,9 +122,19 @@ out body geom;`;
 );
 out body geom;`;
 
+  const barriosQuery = `[out:json][timeout:45];
+relation["boundary"="administrative"]["admin_level"="9"](${b});
+out body geom;`;
+
   const roadsData = await queryOverpass(roadsQuery);
   const featData = await queryOverpass(featuresQuery);
   const buildData = await queryOverpass(buildingsQuery);
+  let barriosData = { elements: [] };
+  try {
+    barriosData = await queryOverpass(barriosQuery);
+  } catch (err) {
+    console.warn('No se pudieron descargar polígonos admin_level=9 de barrios:', err.message);
+  }
 
   const roads = [];
   const rails = [];
@@ -193,12 +203,12 @@ out body geom;`;
           bestAngle = Math.atan2(c[1] - a[1], c[0] - a[0]);
         }
       }
-      if (bestLen < 42) continue;
+      if (bestLen < 24) continue;
       while (bestAngle > Math.PI / 2) bestAngle -= Math.PI;
       while (bestAngle < -Math.PI / 2) bestAngle += Math.PI;
 
       const prev = seenLabels.get(shortName) || [];
-      const minSpacing = t === 'primary' || t === 'trunk' ? 320 : 250;
+      const minSpacing = t === 'primary' || t === 'trunk' ? 160 : 140;
       const tooClose = prev.some(
         ([px, py]) => (px - bestMid[0]) ** 2 + (py - bestMid[1]) ** 2 < minSpacing * minSpacing
       );
@@ -314,6 +324,24 @@ out body geom;`;
     if (!dup) uniquePois.push(poi);
   }
 
+  // Polígonos reales de barrios oficiales (admin_level=9)
+  const barrioPolys = [];
+  for (const el of barriosData.elements || []) {
+    if (el.type !== 'relation' || !el.tags?.name || !Array.isArray(el.members)) continue;
+    const rings = [];
+    for (const m of el.members) {
+      if (m.role !== 'outer' || !Array.isArray(m.geometry) || m.geometry.length < 3) continue;
+      const pts = simplifyPoints(
+        m.geometry.map((g) => toMeters(g.lat, g.lon)),
+        18
+      );
+      if (pts.length >= 3) rings.push(pts);
+    }
+    if (rings.length > 0) {
+      barrioPolys.push({ name: el.tags.name, rings });
+    }
+  }
+
   const outData = {
     meta: {
       city: 'General Pico',
@@ -323,6 +351,8 @@ out body geom;`;
       source: 'OpenStreetMap contributors (ODbL)',
       generatedAt: new Date().toISOString(),
       roadCount: roads.length,
+      roadLabelCount: roadLabels.length,
+      barrioPolyCount: barrioPolys.length,
       asphaltCount,
       dirtCount,
       railCount: rails.length,
@@ -334,7 +364,8 @@ out body geom;`;
       poiCount: uniquePois.length,
     },
     roads,
-    roadLabels: roadLabels.slice(0, 440),
+    roadLabels,
+    barrioPolys,
     rails,
     runways,
     parks,

@@ -374,6 +374,94 @@ export const CLAIM_TEMPLATES: ClaimTemplate[] = [
     ],
   },
   {
+    id: 'cobro_favor',
+    title: 'Te cobran el favor',
+    area: 'obras',
+    icon: '🤝',
+    streetHint: 'Despacho Municipal',
+    followUpOnly: true,
+    summary: 'El concejal al que le dijiste "te debo una" vino a cobrar: quiere que la empresa de un amigo se quede con el mantenimiento de los semáforos.',
+    detail: 'Si cumplís, te sale caro y huele mal en el diario. Si te negás, te ganás un enemigo en el Concejo Deliberante.',
+    debate: [
+      { actorId: 'gabinete', quote: 'Palabra cumplida sostiene votos, pero mirá el riesgo de que se filtre.' },
+      { actorId: 'periodista', quote: 'Adjudicar a dedo a un amigo del concejal es tapa segura de El Farol.' },
+    ],
+    buildOptions: () => [
+      {
+        id: 'dar_contrato',
+        label: 'Darle el contrato (palabra cumplida)',
+        cost: 58,
+        approvalDelta: -1.8,
+        controlDelta: 4,
+        scandalRisk: true,
+        sidedWith: 'gabinete',
+        scheduleFollowUp: { templateId: 'escandalo_coima', delayMonths: 2 },
+        futureBonus: '⚠️ Rompe gestión limpia',
+        metricEffects: { cleanBreak: true },
+        outcomeText: 'Cumpliste el favor. Quedó un rastro feo en el expediente.',
+        sound: 'cash',
+      },
+      {
+        id: 'negar_favor',
+        label: '"Eso no te lo puedo dar"',
+        cost: 0,
+        approvalDelta: 0.9,
+        controlDelta: -5,
+        sidedWith: 'periodista',
+        outcomeText: 'Ahorraste plata y cuidaste tu gestión limpia, pero se enfrió el Concejo.',
+        sound: 'aplausos',
+      },
+    ],
+  },
+  {
+    id: 'paro_recortes',
+    title: 'Paro municipal por los recortes',
+    area: 'hacienda',
+    icon: '🪧',
+    streetHint: 'Corralón Municipal / Plaza San Martín',
+    followUpOnly: true,
+    summary: 'Recortaste otra vez y el gremio SOEM Pico para: no hay recolección, las salitas atienden solo urgencias y los reclamos se acumulan.',
+    detail: 'Con el sindicato enojado la ciudad siente el impacto de inmediato.',
+    debate: [
+      { actorId: 'sindicato', quote: 'Sin recuperar presupuesto en las áreas no levantamos la medida.' },
+      { actorId: 'camara', quote: 'Si cedés ahora el próximo trimestre vuelve la misma presión.' },
+    ],
+    buildOptions: () => [
+      {
+        id: 'levantar_paro',
+        label: 'Negociar y levantar el paro',
+        cost: 110,
+        approvalDelta: 0.8,
+        controlDelta: -2,
+        sidedWith: 'sindicato',
+        metricEffects: { unionDelta: 24 },
+        outcomeText: 'Acuerdo cerrado: volvió la recolección y se normalizó la atención.',
+        sound: 'aplausos',
+      },
+      {
+        id: 'aguantar_paro',
+        label: 'Aguantar el paro',
+        cost: 0,
+        approvalDelta: -3.2,
+        controlDelta: -4,
+        metricEffects: { unionDelta: -8 },
+        outcomeText: 'Basura acumulada en esquinas y fuerte malestar vecinal.',
+        sound: 'click',
+      },
+      {
+        id: 'descontar_dias',
+        label: 'Descontar los días de paro',
+        cost: -55,
+        approvalDelta: -2.4,
+        controlDelta: -5,
+        sidedWith: 'camara',
+        metricEffects: { unionDelta: -18 },
+        outcomeText: 'Ahorraste caja pero endureciste el conflicto gremial.',
+        sound: 'cash',
+      },
+    ],
+  },
+  {
     id: 'denuncia_sobreprecios',
     title: 'Denuncia por sobreprecios',
     area: 'obras',
@@ -937,6 +1025,71 @@ export const POSITIVE_EVENTS = [
     approvalGain: 1.0,
   },
 ];
+
+export function buildDebateInterview(
+  month: number,
+  hostName: string
+): RadioInterview {
+  return {
+    id: `debate_${month}_${Date.now()}`,
+    station: 'Canal Pampeano',
+    show: 'Debate de Candidatos a Intendente',
+    topic: 'Debate Electoral EN VIVO',
+    barrioName: 'General Pico',
+    callerName: 'Audiencia de Pico',
+    hostName,
+    questions: [
+      {
+        id: 'd1',
+        speaker: hostName,
+        prompt: '¡Buenas noches General Pico! Arranca el debate final. ¿Por qué los vecinos deberían renovarle el mandato cuatro años más?',
+        options: [
+          {
+            label: 'Porque hicimos obras reales y cumplimos con hechos',
+            tone: 'picante',
+            factCheck: 'works',
+            replyIfTrue: 'El registro confirma obras inauguradas y en marcha. Argumento sólido.',
+            replyIfFalse: 'El tablero marca muy pocas obras concretas. Los rivales lo aprovechan al aire.',
+            imageDeltaTrue: 1.8,
+            imageDeltaFalse: -2.0,
+          },
+          {
+            label: 'Porque cuidamos la caja y dijimos la verdad',
+            tone: 'honesto',
+            factCheck: 'cash',
+            replyIfTrue: 'Números ordenados respaldan tu cierre de campaña.',
+            replyIfFalse: 'La oposición exhibe el rojo de la caja frente a las cámaras.',
+            imageDeltaTrue: 1.4,
+            imageDeltaFalse: -1.8,
+          },
+        ],
+      },
+      {
+        id: 'd2',
+        speaker: 'Rubén Silva (Oposición)',
+        isCaller: true,
+        prompt: 'A los vecinos no les alcanza con discursos: ¿cómo va a responder por los reclamos que quedaron atrasados?',
+        options: [
+          {
+            label: 'Asumo lo que falta y tenemos plan concreto para seguir',
+            tone: 'honesto',
+            replyIfTrue: 'Buena templanza frente a la chicana. Cayó bien en los indecisos.',
+            imageDeltaTrue: 1.4,
+          },
+          {
+            label: 'Hoy casi no quedan reclamos críticos abiertos',
+            tone: 'picante',
+            factCheck: 'claims',
+            replyIfTrue: 'Los datos confirman la mesa bastante limpia. ¡Punto para vos!',
+            replyIfFalse: 'En redes empezaron a subir fotos de pozos y reclamos atrasados en vivo.',
+            imageDeltaTrue: 1.6,
+            imageDeltaFalse: -2.1,
+          },
+        ],
+      },
+    ],
+  };
+}
 
 export function buildRadioInterview(
   month: number,

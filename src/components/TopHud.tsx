@@ -39,6 +39,16 @@ export const TopHud: React.FC<TopHudProps> = ({
   const activeBarrio =
     state.barrios.find((b) => b.id === state.activeBarrioFocusId) || state.barrios[0];
   const monthsLeft = Math.max(0, state.maxMonths - state.totalMonthsElapsed);
+  const midtermMonth = Math.floor(state.maxMonths / 2);
+  const monthsToMidterm = midtermMonth - state.totalMonthsElapsed;
+  const electionLabel =
+    !state.midtermDone && monthsToMidterm <= 3 && monthsToMidterm >= 0
+      ? monthsToMidterm === 0
+        ? '🗳️ ¡Este mes hay legislativas!'
+        : `🗳️ Legislativas en ${monthsToMidterm} meses`
+      : monthsLeft === 0
+        ? '🗳️ ¡Este mes se vota!'
+        : `🗳️ Elección en ${monthsLeft} meses`;
   const daysLeft = Math.max(1, 30 - state.day + 1);
   const curGoal = state.goals[state.currentGoalIndex];
   const sortedBarrios = [...state.barrios].sort((a, b) => b.approval - a.approval);
@@ -239,7 +249,7 @@ export const TopHud: React.FC<TopHudProps> = ({
           onClick={onOpenGoals}
           className="text-slate-200 hover:text-[#4fb3ff] font-semibold flex items-center gap-1 truncate"
         >
-          <span>🗳️ Elección en <strong>{monthsLeft}</strong> meses</span>
+          <span>{electionLabel}</span>
           {curGoal && (
             <span className="hidden sm:inline text-slate-400">
               · Año {Math.floor(state.totalMonthsElapsed / 12) + 1} T{(Math.floor(state.totalMonthsElapsed / 3) % 4) + 1}: <span className="text-amber-300">{curGoal.title} ▸</span>

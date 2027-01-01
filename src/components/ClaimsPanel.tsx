@@ -15,7 +15,7 @@ export const ClaimsPanel: React.FC<ClaimsPanelProps> = ({ claims, onClose, onOpe
     if (c.urgency === 'critico')
       return { cls: 'bg-orange-500/20 text-orange-300 border-orange-500/40', txt: 'Crítico' };
     if (c.urgency === 'amarillo')
-      return { cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40', txt: 'Amarillo' };
+      return { cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40', txt: 'Urgente' };
     return { cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', txt: 'Reciente' };
   };
 
@@ -54,6 +54,8 @@ export const ClaimsPanel: React.FC<ClaimsPanelProps> = ({ claims, onClose, onOpe
                       </span>
                       <span className="text-[11px] text-slate-400 flex items-center gap-0.5">
                         <MapPin size={10} /> {c.barrioName}
+                        {c.snoozed && <span className="text-amber-300 font-bold ml-1">· cajoneado</span>}
+                        <span className="ml-1 text-slate-500">· {c.daysOpen > 0 ? `${c.daysOpen}d` : 'hoy'}</span>
                       </span>
                     </div>
                     <div className="font-bold text-white text-sm mt-1 truncate">{c.title}</div>

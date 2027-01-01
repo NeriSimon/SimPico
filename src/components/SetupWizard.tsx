@@ -98,7 +98,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
               {[
                 { v: '100%', l: 'Mapa real OSM' },
-                { v: '10', l: 'Barrios de Pico' },
+                { v: '20', l: 'Barrios de Pico' },
                 { v: '12', l: 'Concejales' },
                 { v: '48', l: 'Meses mandato' },
               ].map((s) => (
@@ -234,7 +234,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 ¿Qué vas a gobernar?
               </h2>
               <p className="text-sm text-slate-300 mt-1">
-                General Pico, La Pampa · 67.138 hab. · 10 barrios · 12 concejales (mayoría 7).
+                General Pico, La Pampa · 67.138 hab. · 20 barrios · 12 concejales (mayoría 7).
               </p>
             </div>
 
@@ -411,7 +411,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-left bg-[#161f2e] rounded-xl p-3.5 border border-slate-500/20 text-xs">
               <div><span className="text-slate-400 block">Población</span><strong className="text-white">67.138 hab.</strong></div>
-              <div><span className="text-slate-400 block">Barrios</span><strong className="text-white">10 sectores</strong></div>
+              <div><span className="text-slate-400 block">Barrios</span><strong className="text-white">20 sectores</strong></div>
               <div><span className="text-slate-400 block">Presupuesto inicial</span><strong className="text-emerald-300">${Math.round(2800 * origin.cashMult).toLocaleString('es-AR')} M</strong></div>
               <div><span className="text-slate-400 block">Aprobación</span><strong className="text-white">{55 + origin.approvalMod}%</strong></div>
               <div><span className="text-slate-400 block">Control político</span><strong className="text-white">{50 + origin.controlMod}%</strong></div>

@@ -25,6 +25,7 @@ export interface MapJson {
   pitches: [number, number][][];
   water: [number, number][][];
   industrial: [number, number][][];
+  barrioPolys?: { name: string; rings: [number, number][][] }[];
   buildings: [number, number, number, number, number, string][];
   pois: { n: string; k: string; x: number; y: number }[];
 }
@@ -309,6 +310,7 @@ export function getBuiltCity(): BuiltCity {
   // 1) Edificios públicos emblemáticos garantizados en sus coordenadas GPS exactas
   const iconics: { x: number; y: number; w: number; d: number; h: number; style: BuildingStyle }[] = [
     { x: -758, y: 1534, w: 62, d: 42, h: 24, style: 'hospital' }, // Hospital Gobernador Centeno
+    { x: 340, y: -2220, w: 46, d: 30, h: 18, style: 'hospital' }, // Hospital Comunitario Barrio Federal
     { x: -35, y: 33, w: 36, d: 26, h: 22, style: 'civic' },       // Municipalidad de General Pico
     { x: -115, y: 90, w: 28, d: 22, h: 18, style: 'civic' },      // Concejo Deliberante
     { x: -171, y: 1216, w: 24, d: 18, h: 13, style: 'hospital' }, // CAPS Abudara

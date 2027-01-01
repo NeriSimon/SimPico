@@ -462,6 +462,11 @@ export interface GameOverState {
   score: number;
 }
 
+export interface ScoreBreakdownItem {
+  label: string;
+  points: number;
+}
+
 export interface ElectionResult {
   type: 'legislativas' | 'general';
   won: boolean;
@@ -470,6 +475,9 @@ export interface ElectionResult {
   approvalPart: number;
   controlPart: number;
   cashPart: number;
+  seatsWon?: number;
+  prevOwnSeats?: number;
+  newOwnSeats?: number;
   newCouncilSeats?: {
     oficialismo: number;
     aliados: number;
@@ -479,6 +487,13 @@ export interface ElectionResult {
   promisesFulfilled?: number;
   totalPromises?: number;
   mandateNumber: number;
+  prevApproval?: number;
+  prevControl?: number;
+  prevCash?: number;
+  totalScore?: number;
+  isRecord?: boolean;
+  scoreBreakdown?: ScoreBreakdownItem[];
+  epilogues?: { role: string; name: string; avatarId: number; text: string; positive: boolean }[];
 }
 
 export interface MapLandmark {
@@ -549,6 +564,14 @@ export interface GameState {
   monthInauguratedCount: number;
   totalInauguratedWorks: number;
   emergenciesSurvived: number;
+  resolvedClaimsTotal: number;
+  expiredClaimsCount: number;
+  scandalsCount: number;
+  goalsCompletedCount: number;
+  skippedDebate: boolean;
+  initialApproval: number;
+  initialControl: number;
+  mandate2Projects: string[];
 
   // Amenaza del mandato
   threat: MandateThreat;

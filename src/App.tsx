@@ -27,6 +27,7 @@ import { deleteSave, fetchOfficialUsdRate, loadAllSaves, saveGame } from './engi
 import { playSound, setMuted as setAudioMuted } from './engine/audio';
 import { clamp, formatMoney, MONTH_NAMES } from './engine/format';
 import { PUBLIC_WORKS } from './data/catalogs';
+import { MAP_LANDMARKS } from './data/generalPico';
 
 import { IsometricMap } from './components/IsometricMap';
 import { SetupWizard } from './components/SetupWizard';
@@ -107,6 +108,16 @@ export default function App() {
           control: dCo !== 0 ? `${dCo > 0 ? '+' : ''}${dCo.toFixed(0)}%` : undefined,
         });
         window.setTimeout(() => setKpiDeltas((prev) => (prev?.id === id ? null : prev)), 1600);
+      }
+      // Avisos dinámicos de barrios ganados/perdidos (>60%)
+      for (const nb of next.barrios) {
+        const ob = game.barrios.find((x) => x.id === nb.id);
+        if (!ob) continue;
+        if (ob.approval < 60 && nb.approval >= 60) {
+          showToast(`💚 Ganaste ${nb.name} (${Math.round(nb.approval)}%)`);
+        } else if (ob.approval >= 60 && nb.approval < 60) {
+          showToast(`💔 Se te fue ${nb.name} (${Math.round(nb.approval)}%)`);
+        }
       }
     }
     setGame(next);
@@ -303,6 +314,17 @@ export default function App() {
         onSelectBarrio={handleSelectBarrio}
         onPlaceWorkAt={(wx, wy) => {
           if (!placingWork) return;
+          // Proteger edificios públicos emblemáticos
+          const protectedHit = MAP_LANDMARKS.find(
+            (lm) =>
+              (lm.kind === 'muni' || lm.kind === 'concejo' || lm.kind === 'hospital' || lm.kind === 'plaza') &&
+              Math.hypot(wx - lm.x, wy - lm.y) < 68
+          );
+          if (protectedHit) {
+            showToast(`🚫 Ahí está ${protectedHit.name}: no se puede demoler. Elegí otro lugar.`);
+            playSound('alert');
+            return;
+          }
           const { defId, barrioId, schoolName } = placingWork;
           setPlacingWork(null);
           handleLaunchWork(defId, barrioId, schoolName, { x: wx, y: wy });
@@ -629,7 +651,7 @@ export default function App() {
           onSnooze={() => {
             commitGame(snoozeClaim(game, activeClaim.id));
             setActiveClaim(null);
-            showToast('🗄️ Reclamo cajoneado. Cuidado que escala.');
+            showToast('🗄️ Cajoneado: pasa a Urgente (+3d) y sigue escalando.');
             playSound('click');
           }}
         />
@@ -717,11 +739,12 @@ export default function App() {
           onClose={() => setOverlay(null)}
         >
           <div className="space-y-2 text-xs text-slate-200">
-            <div>Reclamos sin atender: <strong className="text-amber-300">{game.claims.length}</strong></div>
-            <div>Días restantes que avanzan: <strong>{Math.max(1, 30 - game.day + 1)} días</strong></div>
+            <div>Sin atender: <strong className="text-amber-300">{game.claims.filter((c) => !c.snoozed).length}</strong></div>
+            <div>Cajoneados: <strong className="text-rose-300">{game.claims.filter((c) => c.snoozed).length}</strong></div>
+            <div>Días que pasan: <strong>{Math.max(1, 30 - game.day + 1)}</strong></div>
             <div>Obras en curso: <strong>{game.works.filter((w) => w.status === 'en_curso').length}</strong></div>
             <p className="text-slate-400">
-              Tus secretarios intentarán cerrar los reclamos de rutina. Los que queden abiertos pasarán al próximo mes con mayor urgencia.
+              Siguen pendientes el mes que viene: en amarillo ya pueden escalar, y en rojo restan aprobación todos los días hasta vencer a los 60 días.
             </p>
           </div>
           <div className="flex gap-2 pt-2">
@@ -757,12 +780,15 @@ export default function App() {
           interview={game.pendingRadio}
           state={game}
           onFinish={(imageDelta, summary) => {
+            const isDebate = game.pendingRadio?.id.startsWith('debate_') ?? false;
+            const skipped = isDebate && summary.includes('No atendiste');
             commitGame({
               ...game,
               approval: clamp(game.approval + imageDelta, 5, 98),
+              skippedDebate: skipped ? true : game.skippedDebate,
               pendingRadio: null,
             });
-            showToast(`🎙️ ${summary}`);
+            showToast(`🎙️ ${summary}${skipped ? ' (−4 votos en la elección)' : ''}`);
           }}
         />
       )}
@@ -772,7 +798,7 @@ export default function App() {
         <ElectionModal
           result={game.pendingElection}
           onContinue={() => commitGame({ ...game, pendingElection: null })}
-          onReelect={() => commitGame(startReelectionMandate(game))}
+          onReelect={(projects) => commitGame(startReelectionMandate(game, projects))}
         />
       )}
 

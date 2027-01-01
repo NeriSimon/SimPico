@@ -43,10 +43,10 @@ export const ClaimCardModal: React.FC<ClaimCardModalProps> = ({
     claim.isEmergency || claim.urgency === 'emergencia'
       ? '⚠️ Emergencia'
       : claim.urgency === 'critico'
-        ? 'Crítico'
+        ? 'Crítico · ya te cuesta'
         : claim.urgency === 'amarillo'
-          ? 'Escalando'
-          : 'Reciente';
+          ? 'Urgente · ya te cuesta'
+          : 'Reciente · en plazo';
 
   return (
     <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-[2px]">
@@ -182,13 +182,23 @@ export const ClaimCardModal: React.FC<ClaimCardModalProps> = ({
                   {secretary.openClaims >= 3 ? ' · ⚠️ Cargado' : ''}
                 </div>
               </button>
-              <button
-                onClick={onSnooze}
-                className="p-2.5 rounded-xl bg-[#161f2e] hover:bg-rose-950/40 border border-slate-500/25 text-left transition"
-              >
-                <div className="text-xs font-bold text-amber-200">🗄️ Cajonear</div>
-                <div className="text-[10.5px] text-slate-400">Baja aprob. y puede escalar</div>
-              </button>
+              {claim.snoozed ? (
+                <div className="p-2.5 rounded-xl bg-amber-950/35 border border-amber-500/35 text-left flex items-center">
+                  <div className="text-[10.5px] font-bold text-amber-200 leading-tight">
+                    🗄️ Cajoneado: sigue escalando mientras no lo resuelvas.
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={onSnooze}
+                  className="p-2.5 rounded-xl bg-[#161f2e] hover:bg-rose-950/40 border border-slate-500/25 text-left transition"
+                >
+                  <div className="text-xs font-bold text-amber-200">🗄️ Cajonear</div>
+                  <div className="text-[10.5px] text-slate-400">
+                    {claim.area === 'social' ? 'Control ▼▼' : claim.area === 'hacienda' ? 'Aprob. ▼▼ · Control ▼▼' : 'Aprob. ▼▼'} · +3d · Puede escalar
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </div>

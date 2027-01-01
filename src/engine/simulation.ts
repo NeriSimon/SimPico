@@ -31,6 +31,7 @@ import {
   QUARTERLY_GOALS,
 } from '../data/catalogs';
 import {
+  buildDebateInterview,
   buildRadioInterview,
   CLAIM_TEMPLATES,
   EMERGENCY_TEMPLATES,
@@ -383,6 +384,14 @@ export function createNewGame(params: {
     monthInauguratedCount: 0,
     totalInauguratedWorks: 0,
     emergenciesSurvived: 0,
+    resolvedClaimsTotal: 0,
+    expiredClaimsCount: 0,
+    scandalsCount: 0,
+    goalsCompletedCount: 0,
+    skippedDebate: false,
+    initialApproval: approval,
+    initialControl: control,
+    mandate2Projects: [],
 
     threat: {
       name: 'El relleno sanitario se llena',
@@ -613,16 +622,22 @@ export function resolveClaimOption(
   const option = claim.options.find((o) => o.id === optionId);
   if (!option) return { next: state, outcome: '' };
 
+  const isElectionYear = state.maxMonths - state.totalMonthsElapsed <= 12;
+  const weight = isElectionYear ? 1.5 : 1;
   let next: GameState = {
     ...state,
     cash: state.cash - option.cost,
     monthDecisionsCash: state.monthDecisionsCash - option.cost,
-    approval: clamp(state.approval + option.approvalDelta, 5, 98),
-    control: clamp(state.control + (option.controlDelta || 0), 5, 98),
+    approval: clamp(state.approval + option.approvalDelta * weight, 5, 98),
+    control: clamp(state.control + (option.controlDelta || 0) * weight, 5, 98),
     monthDecidedCount: state.monthDecidedCount + 1,
+    resolvedClaimsTotal: (state.resolvedClaimsTotal || 0) + 1,
     monthDecidedTitles: [...state.monthDecidedTitles, `${claim.title} (${claim.barrioName})`],
     claims: state.claims.filter((c) => c.id !== claimId),
   };
+  if (claim.templateId === 'escandalo_coima' || claim.templateId === 'denuncia_sobreprecios') {
+    next.scandalsCount = (next.scandalsCount || 0) + 1;
+  }
 
   if (option.cost !== 0) {
     next.ledger = addLedger(
@@ -764,21 +779,28 @@ export function delegateClaim(state: GameState, claimId: string): { next: GameSt
 
 export function snoozeClaim(state: GameState, claimId: string): GameState {
   const claim = state.claims.find((c) => c.id === claimId);
-  if (!claim) return state;
+  if (!claim || claim.snoozed) return state;
+  const isElectionYear = state.maxMonths - state.totalMonthsElapsed <= 12;
+  const w = isElectionYear ? 1.5 : 1;
+  const apHit = claim.area === 'social' ? 0 : claim.isEmergency ? 2.5 * w : 0.9 * w;
+  const coHit = claim.area === 'social' || claim.area === 'hacienda' ? 2 * w : 0;
   let next: GameState = {
     ...state,
-    approval: clamp(state.approval - (claim.isEmergency ? 2.5 : 0.9), 5, 98),
+    approval: clamp(state.approval - apHit, 5, 98),
+    control: clamp(state.control - coHit, 5, 98),
+    monthDecidedCount: state.monthDecidedCount + 1,
     claims: state.claims.map((c) =>
       c.id === claimId
         ? {
             ...c,
             snoozed: true,
-            urgency: c.urgency === 'reciente' ? 'amarillo' : 'critico',
+            urgency: c.isEmergency ? 'emergencia' : 'amarillo',
+            daysOpen: Math.max(c.daysOpen, 3),
           }
         : c
     ),
   };
-  next = advanceDaysInMonth(next, 1);
+  next = advanceDaysInMonth(next, 3);
   return next;
 }
 
@@ -1104,29 +1126,41 @@ export function closeMonth(state: GameState): GameState {
   const remainingDays = Math.max(1, 30 - next.day + 1);
   next = advanceDaysInMonth(next, remainingDays);
 
-  // Cerrar reclamos rutinarios restantes según eficiencia del gabinete o escalar
+  // Cerrar reclamos rutinarios, escalar pendientes y VENCER reclamos >= 60 días (fiel a MuniSim)
   const remainingClaims = [...next.claims];
   const carriedClaims: Claim[] = [];
+  let expiredThisMonth = 0;
   for (const c of remainingClaims) {
     const sec = next.cabinet.find((s) => s.area === c.area);
     const mgmt = sec ? getSecretaryManagementScore(sec) : 50;
-    if (!c.isEmergency && c.urgency === 'reciente' && Math.random() < mgmt / 150) {
+    const nextDays = c.daysOpen + 30;
+    if (nextDays >= 60 && !c.isEmergency) {
+      expiredThisMonth += 1;
+      next.expiredClaimsCount = (next.expiredClaimsCount || 0) + 1;
+      next.approval = clamp(next.approval - 0.9, 5, 98);
+      continue;
+    }
+    if (!c.isEmergency && !c.snoozed && c.urgency === 'reciente' && Math.random() < mgmt / 150) {
       const fee = 12;
       next.cash -= fee;
       next.monthTeamResolvedCount += 1;
+      next.resolvedClaimsTotal = (next.resolvedClaimsTotal || 0) + 1;
       next.monthTeamTitles.push(`${c.title} (rutina)`);
       next.ledger = addLedger(next, 'secretario', `Resolución automática: ${c.title}`, -fee, sec?.name);
     } else {
       const nextUrgency = c.isEmergency
         ? 'emergencia'
-        : c.urgency === 'reciente'
+        : c.urgency === 'reciente' && !c.snoozed
           ? 'amarillo'
           : 'critico';
       if (nextUrgency === 'critico') {
         next.approval = clamp(next.approval - 1.1, 5, 98);
       }
-      carriedClaims.push({ ...c, urgency: nextUrgency, daysOpen: c.daysOpen + 30 });
+      carriedClaims.push({ ...c, urgency: nextUrgency, daysOpen: nextDays });
     }
+  }
+  if (expiredThisMonth > 0) {
+    notes.push(`⌛ Se venció ${expiredThisMonth} reclamo(s) sin atender: −${(expiredThisMonth * 0.9).toFixed(1).replace('.', ',')} de aprobación.`);
   }
   next.claims = carriedClaims;
 
@@ -1149,18 +1183,22 @@ export function closeMonth(state: GameState): GameState {
     next.secretariatBudgets[a] = Math.round(next.secretariatBudgets[a] * (1 + inf));
   });
 
-  // Amenaza estructural del mandato (Relleno sanitario)
+  // Amenaza estructural del mandato (Relleno sanitario / Dengue en Mandato 2)
   const hasRecyclingPlant = next.works.some((w) => w.defId === 'planta_reciclaje' && w.status === 'inaugurada');
-  if (!hasRecyclingPlant) {
+  if (!hasRecyclingPlant && !next.threat.resolved) {
     next.threat = {
       ...next.threat,
       level: clamp(next.threat.level + 2, 0, 100),
     };
   }
+  if (!next.threat.resolved && next.totalMonthsElapsed + 1 >= next.threat.deadlineMonth && next.threat.level < 40) {
+    next.threat = { ...next.threat, resolved: true };
+    notes.push(`🗑️ ¡Lo lograste! La amenaza "${next.threat.name}" quedó superada.`);
+  }
   if (next.threat.level >= 70 && !next.threat.disastered) {
     next.threat.disastered = true;
     next.approval = clamp(next.approval - 6, 5, 98);
-    notes.push('¡Crisis ambiental! El Relleno Sanitario superó el nivel crítico.');
+    notes.push(`¡Crisis crítica! ${next.threat.name} superó el nivel 70.`);
   }
 
   // Control político tiende al peso del gabinete
@@ -1193,9 +1231,10 @@ export function closeMonth(state: GameState): GameState {
 
     if (met) {
       next.goals = next.goals.map((g, i) => (i === next.currentGoalIndex ? { ...g, completed: true } : g));
+      next.goalsCompletedCount = (next.goalsCompletedCount || 0) + 1;
       next.cash += curGoal.rewardAmount;
       next.ledger = addLedger(next, 'ingreso', `Fondo de Fortalecimiento: ${curGoal.title}`, curGoal.rewardAmount);
-      next.score += 300;
+      next.score += 400;
       notes.push(`Meta trimestral cumplida: "${curGoal.title}". +$${curGoal.rewardAmount} M.`);
     } else {
       next.goals = next.goals.map((g, i) => (i === next.currentGoalIndex ? { ...g, failed: true } : g));
@@ -1282,6 +1321,80 @@ export function closeMonth(state: GameState): GameState {
       const host = next.environment.find((e) => e.id === 'periodista')?.name || 'Rubén Luna';
       next.pendingRadio = buildRadioInterview(next.totalMonthsElapsed, tpl.title, b.name, ref.name, host);
     }
+  }
+
+  // Cobro de favor pendiente ("Te debo una" después de 3+ meses)
+  const dueFavorIdx = next.favors.findIndex((f) => !f.paid && next.totalMonthsElapsed - f.monthCreated >= 3);
+  if (dueFavorIdx >= 0) {
+    const fav = next.favors[dueFavorIdx];
+    const tpl = CLAIM_TEMPLATES.find((t) => t.id === 'cobro_favor');
+    if (tpl) {
+      next.favors = next.favors.map((f, i) => (i === dueFavorIdx ? { ...f, paid: true } : f));
+      forcedClaims.push({
+        id: uid('favc'),
+        templateId: tpl.id,
+        title: tpl.title,
+        barrioId: 'centro',
+        barrioName: 'Centro',
+        area: tpl.area,
+        urgency: 'amarillo',
+        debate: tpl.debate,
+        daysOpen: 0,
+        x: -115,
+        y: 90,
+        summary: `${fav.to} vino a cobrar "${fav.description}": quiere el mantenimiento de semáforos para un amigo.`,
+        detail: tpl.detail,
+        streetHint: 'Concejo Deliberante / Despacho',
+        icon: tpl.icon,
+        options: tpl.buildOptions('Centro'),
+      });
+      notes.push(`🤝 ${fav.to} vino a cobrar un favor pendiente.`);
+    }
+  }
+
+  // Paro municipal por recortes si SOEM Pico está muy enojado
+  if (next.unionMood < 38 && !next.claims.some((c) => c.templateId === 'paro_recortes')) {
+    const tpl = CLAIM_TEMPLATES.find((t) => t.id === 'paro_recortes');
+    if (tpl) {
+      forcedClaims.push({
+        id: uid('paro'),
+        templateId: tpl.id,
+        title: tpl.title,
+        barrioId: 'centro',
+        barrioName: 'Centro',
+        area: tpl.area,
+        urgency: 'critico',
+        debate: tpl.debate,
+        daysOpen: 0,
+        x: -35,
+        y: 33,
+        summary: tpl.summary,
+        detail: tpl.detail,
+        streetHint: tpl.streetHint,
+        icon: tpl.icon,
+        options: tpl.buildOptions('Centro'),
+      });
+      notes.push(`🪧 ¡Paro municipal! ${CITY_INFO.unionName} lanzó medidas de fuerza.`);
+    }
+  }
+
+  // Año Electoral (últimos 12 meses) + Encuestas (últimos 6 meses) + Debate Final (último mes)
+  const monthsRemaining = next.maxMonths - next.totalMonthsElapsed;
+  if (monthsRemaining === 12) {
+    notes.push('📅 Arranca el Año Electoral: todo lo que hacés pesa más (×1,5) y la oposición se endurece.');
+    const unfulfilled = next.selectedPromises.filter((id) => !evaluatePromiseStatus(next, id)).length;
+    if (unfulfilled > 0) notes.push(`📣 Falta 1 año para votar y te quedan ${unfulfilled} promesa(s) por cumplir.`);
+  }
+  if (monthsRemaining <= 6 && monthsRemaining > 0) {
+    const fulfilled = next.selectedPromises.filter((id) => evaluatePromiseStatus(next, id)).length;
+    const poll = clamp(Math.round(next.approval * 0.6 + next.control * 0.25 + fulfilled * 2.5), 15, 85);
+    notes.push(`📊 Encuesta de campaña (faltan ${monthsRemaining} meses): ${poll}% vos, ${100 - poll}% oposición.`);
+    notes.push(`📣 Promesas cumplidas: ${fulfilled} de ${next.selectedPromises.length}.`);
+  }
+  if (monthsRemaining === 1 && !next.pendingRadio) {
+    const host = next.environment.find((e) => e.id === 'periodista')?.name || 'Rubén Luna';
+    next.pendingRadio = buildDebateInterview(next.totalMonthsElapsed, host);
+    notes.push('🎤 ¡Llegó el Debate de Candidatos EN VIVO por Canal Pampeano!');
   }
 
   // Decisión del Trimestre (cada 3 meses)
@@ -1472,10 +1585,13 @@ export function closeMonth(state: GameState): GameState {
       82
     );
     const total = CITY_INFO.councilTotal;
+    const prevOwnSeats = next.council.filter((c) => c.block === 'oficialismo' || c.block === 'aliados').length;
     const ofi = clamp(Math.round((votePct / 100) * 10), 2, 8);
     const ali = votePct >= 50 ? 2 : 1;
     const vec = 2;
     const opo = Math.max(1, total - ofi - ali - vec);
+    const newOwnSeats = ofi + ali;
+    const seatsWon = Math.max(1, Math.round((votePct / 100) * (total / 2)));
     const newCouncil = buildCouncil(next.originId, next.barrios);
     let idx = 0;
     const assign = (blk: CouncilMember['block'], cnt: number, loy: number) => {
@@ -1489,15 +1605,21 @@ export function closeMonth(state: GameState): GameState {
     assign('vecinalistas', vec, 48);
     assign('oposicion', opo, 22);
     next.council = newCouncil;
+    if (newOwnSeats >= CITY_INFO.councilMajority) {
+      next.control = clamp(next.control + 5, 5, 98);
+    }
 
     next.pendingElection = {
       type: 'legislativas',
-      won: ofi + ali >= CITY_INFO.councilMajority,
+      won: newOwnSeats >= CITY_INFO.councilMajority,
       votePct,
       opponentPct: 100 - votePct,
       approvalPart: Math.round(next.approval * 0.5),
       controlPart: Math.round(next.control * 0.3),
       cashPart: next.cash >= 0 ? 20 : 0,
+      seatsWon,
+      prevOwnSeats,
+      newOwnSeats,
       newCouncilSeats: { oficialismo: ofi, aliados: ali, vecinalistas: vec, oposicion: opo },
       mandateNumber: next.mandateNumber,
     };
@@ -1510,13 +1632,56 @@ export function closeMonth(state: GameState): GameState {
     const cashHealth = clamp((next.cash / Math.max(500, next.initialCash)) * 100, 0, 100);
     const cashPart = cashHealth * 0.2;
     const promisesFulfilled = next.selectedPromises.filter((id) => evaluatePromiseStatus(next, id)).length;
-    const difficultyPenalty = (next.mandateNumber - 1) * 4;
+    const difficultyPenalty = (next.mandateNumber - 1) * 4 + (next.skippedDebate ? 4 : 0);
     const votePct = clamp(
       Math.round(approvalPart + controlPart + cashPart + promisesFulfilled * 2.2 - difficultyPenalty),
       15,
       85
     );
     const won = votePct >= 50;
+
+    // Desglose transparente de puntaje fiel a MuniSim
+    const hasLegacy = next.works.some((w) => w.isFlagship && w.status === 'inaugurada');
+    const achPts = next.achievements.filter((a) => a.unlocked).reduce((s, a) => s + a.points, 0);
+    const scoreBreakdown = [
+      { label: `Aprobación (${Math.round(next.approval)}%)`, points: Math.round(next.approval * 40) },
+      { label: `Control político (${Math.round(next.control)}%)`, points: Math.round(next.control * 20) },
+      { label: 'Obras inauguradas', points: next.totalInauguratedWorks * 500 },
+      ...(hasLegacy ? [{ label: 'Legado (Obra insignia)', points: 2500 }] : []),
+      { label: `Reclamos resueltos (${next.resolvedClaimsTotal || 0})`, points: (next.resolvedClaimsTotal || 0) * 20 },
+      { label: `Reclamos vencidos (${next.expiredClaimsCount || 0})`, points: -(next.expiredClaimsCount || 0) * 40 },
+      { label: `Escándalos (${next.scandalsCount || 0})`, points: -(next.scandalsCount || 0) * 300 },
+      { label: `Metas trimestrales (${next.goalsCompletedCount || 0})`, points: (next.goalsCompletedCount || 0) * 400 },
+      { label: `Meses gobernados (${next.totalMonthsElapsed})`, points: next.totalMonthsElapsed * 100 },
+      ...(won ? [{ label: `Reelección (${next.mandateNumber}°)`, points: 5000 }] : []),
+      { label: 'Logros desbloqueados', points: achPts },
+    ];
+    const totalScore = scoreBreakdown.reduce((s, i) => s + i.points, 0);
+    let isRecord = false;
+    try {
+      const prevBest = Number(localStorage.getItem('simpico_best_score_v1') || '0');
+      if (totalScore > prevBest) {
+        isRecord = true;
+        localStorage.setItem('simpico_best_score_v1', String(totalScore));
+      }
+    } catch {
+      // ignore
+    }
+
+    // Epílogos personalizados de los 6 personajes de Tu entorno
+    const epilogues = next.environment.map((a) => {
+      const pos = a.relation >= 0;
+      return {
+        role: a.role,
+        name: a.name,
+        avatarId: a.avatarId,
+        positive: pos,
+        text: pos
+          ? `${a.name} valora el camino recorrido en General Pico y prepara la agenda para lo que viene.`
+          : `${a.name} quedó muy distanciado tras los cruces del mandato: "no nos escucharon", dijo.`,
+      };
+    });
+
     const result: ElectionResult = {
       type: 'general',
       won,
@@ -1528,11 +1693,17 @@ export function closeMonth(state: GameState): GameState {
       promisesFulfilled,
       totalPromises: next.selectedPromises.length,
       mandateNumber: next.mandateNumber,
+      prevApproval: next.initialApproval ?? 55,
+      prevControl: next.initialControl ?? 50,
+      prevCash: next.initialCash,
+      totalScore,
+      isRecord,
+      scoreBreakdown,
+      epilogues,
     };
     next.pendingElection = result;
-    if (won) {
-      next.score += 1500 + promisesFulfilled * 400;
-    } else {
+    next.score = totalScore;
+    if (!won) {
       next.gameOver = {
         reason: 'derrota_electoral',
         title: 'No alcanzaste la reelección',
@@ -1540,7 +1711,7 @@ export function closeMonth(state: GameState): GameState {
         finalApproval: next.approval,
         finalControl: next.control,
         finalCash: next.cash,
-        score: next.score,
+        score: totalScore,
       };
     }
   }
@@ -1548,7 +1719,7 @@ export function closeMonth(state: GameState): GameState {
   return next;
 }
 
-export function startReelectionMandate(state: GameState): GameState {
+export function startReelectionMandate(state: GameState, selectedProjects: string[] = []): GameState {
   return {
     ...state,
     mandateNumber: state.mandateNumber + 1,
@@ -1556,10 +1727,12 @@ export function startReelectionMandate(state: GameState): GameState {
     maxMonths: state.mandateYears * 12,
     pendingElection: null,
     midtermDone: false,
+    skippedDebate: false,
+    mandate2Projects: selectedProjects,
     threat: {
-      name: 'Crisis hídrica y desagües',
-      shortLabel: 'Desagües',
-      level: 30,
+      name: 'Brote estructural de dengue',
+      shortLabel: 'Dengue',
+      level: 25,
       deadlineMonth: Math.min(34, state.mandateYears * 12 - 4),
     },
     score: state.score + 500,

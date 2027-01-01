@@ -42,8 +42,9 @@ export const FloatingWidgets: React.FC<FloatingWidgetsProps> = ({
   const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState('');
 
-  const threatColor =
-    state.threat.level >= 65
+  const threatColor = state.threat.resolved
+    ? 'border-emerald-400/70 bg-emerald-950/85 text-emerald-200'
+    : state.threat.level >= 65
       ? 'border-red-500/70 bg-red-950/85 text-red-200'
       : state.threat.level >= 40
         ? 'border-amber-400/60 bg-amber-950/80 text-amber-200'
@@ -63,8 +64,8 @@ export const FloatingWidgets: React.FC<FloatingWidgetsProps> = ({
           onClick={onOpenThreat}
           className={`px-3 py-1.5 rounded-full border backdrop-blur-md shadow-lg text-xs font-bold flex items-center gap-1.5 transition hover:scale-[1.03] ${threatColor}`}
         >
-          <span>🗑️</span>
-          <span>{state.threat.shortLabel} {state.threat.level}</span>
+          <span>{state.threat.shortLabel === 'Dengue' ? '🦟' : '🗑️'}</span>
+          <span>{state.threat.resolved ? `${state.threat.shortLabel}: superada` : `${state.threat.shortLabel} ${state.threat.level}`}</span>
         </button>
 
         <button

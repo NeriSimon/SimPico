@@ -239,3 +239,15 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
   { id: 'muy_querido', title: 'Muy querido', description: 'Llegá al 75 % de aprobación general.', points: 1000, unlocked: false },
   { id: 'todo_control', title: 'Todo bajo control', description: 'Llegá al 75 % de control político.', points: 1000, unlocked: false },
 ];
+
+export const MANDATE2_PROJECTS: CampaignPromiseDef[] = [
+  { id: 'm2_urbanizar', emoji: '🏘️', title: 'Urbanizar un barrio', description: 'Asfalto, veredas, luz y agua en un barrio periférico completo.' },
+  { id: 'm2_gastro', emoji: '🍽️', title: 'Polo gastronómico', description: 'Renovar el corredor céntrico y atraer turismo regional.' },
+  { id: 'm2_univ', emoji: '🎓', title: 'Centro universitario municipal', description: 'Espacio de becas, residencias y aulas junto a la UNLPam.' },
+  { id: 'm2_tech', emoji: '💻', title: 'Polo tecnológico piquense', description: 'Incubadora de software e innovación junto a Zona Franca.' },
+  { id: 'm2_arbolado', emoji: '🌳', title: 'Arbolar 60 cuadras', description: 'Plan masivo de forestación urbana en barrios del norte y este.' },
+  { id: 'm2_mercado', emoji: '🧺', title: 'Mercado municipal', description: 'Predio de productores locales y precios accesibles.' },
+  { id: 'm2_cultura', emoji: '🎭', title: 'Nuevo centro cultural', description: 'Ampliación del circuito artístico y salas barriales.' },
+  { id: 'm2_oficios', emoji: '🛠️', title: 'Escuela municipal de oficios', description: 'Capacitación técnica con salida laboral local.' },
+  { id: 'm2_deporte', emoji: '🏟️', title: 'Complejo deportivo municipal', description: 'Pista, pileta climatizada y playones multiuso.' },
+];
