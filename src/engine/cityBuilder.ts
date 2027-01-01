@@ -354,16 +354,20 @@ export function getBuiltCity(): BuiltCity {
   const DEG45 = Math.PI / 4;
   const iconics: { x: number; y: number; w: number; d: number; h: number; angle: number; style: BuildingStyle }[] = [
     { x: -758, y: 1534, w: 62, d: 38, h: 22, angle: -DEG45, style: 'hospital' }, // Hospital Gobernador Centeno
-    { x: 340, y: -2220, w: 46, d: 28, h: 16, angle: 0, style: 'hospital' },      // Hospital Comunitario Barrio Federal
-    { x: -35, y: 33, w: 36, d: 24, h: 20, angle: -DEG45, style: 'civic' },       // Municipalidad de General Pico
-    { x: -115, y: 90, w: 28, d: 20, h: 16, angle: DEG45, style: 'civic' },       // Concejo Deliberante
-    { x: -171, y: 1216, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' }, // CAPS Abudara
-    { x: -1455, y: 1326, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' },// CAPS Brown
-    { x: 15, y: -916, w: 22, d: 16, h: 12, angle: DEG45, style: 'hospital' },    // CAPS Frank Allan
-    { x: 558, y: 1374, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' },  // CAPS Barrio Este
-    { x: -1610, y: 45, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' },  // CAPS Rucci
-    { x: -162, y: 1686, w: 22, d: 16, h: 12, angle: -DEG45, style: 'hospital' }, // CAPS Knobel
-    { x: 1398, y: 494, w: 22, d: 16, h: 12, angle: DEG45, style: 'hospital' },   // CAPS Energía y Progreso
+    { x: 353, y: -2261, w: 54, d: 34, h: 18, angle: 0, style: 'hospital' },      // Hospital Comunitario Barrio Federal (Calle 409 N° 2051)
+    { x: -35, y: 33, w: 36, d: 24, h: 20, angle: -DEG45, style: 'civic' },       // Municipalidad de General Pico (Av. San Martín 451)
+    { x: 431, y: -223, w: 34, d: 22, h: 16, angle: -DEG45, style: 'civic' },     // Concejo Deliberante (Calle 24 esq. 13)
+    { x: 390, y: -269, w: 26, d: 20, h: 15, angle: -DEG45, style: 'civic' },     // MEDANO (Calle 11 N° 1185 esq. 24)
+    { x: -110, y: -21, w: 26, d: 20, h: 16, angle: -DEG45, style: 'civic' },     // Unidad Regional II (Calle 9 N° 748)
+    { x: -342, y: 464, w: 28, d: 18, h: 16, angle: -DEG45, style: 'civic' },     // Corpico Central (Calle 11 N° 341)
+    { x: 182, y: 1028, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' },  // CAPS Dr. Salvador Abudara (23 y 8)
+    { x: -1455, y: 1326, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' },// CAPS Guillermo Brown (9 Oeste y 116)
+    { x: 374, y: -1116, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' }, // CAPS Frank Allan (1 y 34)
+    { x: 924, y: 1148, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' },  // CAPS Barrio Este (33 y 16)
+    { x: -1210, y: -208, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' },// CAPS Barrio Rucci (107 y 6 bis)
+    { x: -1964, y: -281, w: 18, d: 13, h: 11, angle: 0, style: 'hospital' },     // CIC Barrio Rucci (302 y 329)
+    { x: 233, y: 1425, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' },  // CAPS Dr. Mauricio Knobel (4 y 29)
+    { x: 1899, y: 165, w: 18, d: 13, h: 11, angle: -DEG45, style: 'hospital' },  // CAPS Energía y Progreso (33 y 36 bis)
   ];
   for (const ic of iconics) {
     tryAddBuilding({ ...ic, seed: 0.5, force: true });
